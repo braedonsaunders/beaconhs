@@ -311,6 +311,8 @@ In **Training — Missing**, the **Coverage** column shows **booked** in blue wh
 
 The seeded catalogue replaces the former Beacon reports for training certificates, missing and expired training, missing and expired skills, corrective actions, PPE, compliance by entity, compliance by person, Hazard ID signatures, equipment fleet, equipment inspections, and equipment oil changes. Employee-by-qualification matrices are the live **Training — Certificate Matrix** and **Training — Skills Matrix** cards in Insights. They are not duplicated in Reports. Company-specific qualification rosters use tenant additional fields and saved report content; they are not global default reports. Equipment charges and ROI are intentionally excluded.
 
+**Equipment — Upcoming & overdue inspections** shows in-service units with annual or other scheduled inspections overdue or due within 30 days. When a unit has several schedules, the dates shown belong to the earliest one due. Checkouts and pre-use checks do not advance scheduled inspection dates.
+
 ## Export a report
 
 Compliance reports can filter by **Requirement**, **Employee**, **Department**, and **Person group**. A person-group filter follows current group membership. Keep these audience filters on a schedule when it should cover only part of a larger requirement.

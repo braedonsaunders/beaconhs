@@ -406,11 +406,14 @@ export const REPORT_VIEWS_SQL: string[] = [
    LEFT JOIN org_units site ON site.id = e.current_site_org_unit_id AND site.tenant_id = e.tenant_id
    LEFT JOIN people holder ON holder.id = e.current_holder_person_id AND holder.tenant_id = e.tenant_id
    LEFT JOIN LATERAL (
-     SELECT
-       MIN(s.next_due_on)      AS next_inspection_due,
-       MAX(s.last_completed_on) AS last_inspection_on
+     SELECT s.next_due_on AS next_inspection_due, s.last_completed_on AS last_inspection_on
      FROM equipment_inspection_schedules s
+     LEFT JOIN equipment_inspection_types inspection_type
+       ON inspection_type.id = s.inspection_type_id AND inspection_type.tenant_id = s.tenant_id
      WHERE s.equipment_item_id = e.id AND s.tenant_id = e.tenant_id AND s.is_active
+       AND inspection_type.is_pre_use IS NOT TRUE
+     ORDER BY s.next_due_on ASC NULLS LAST, s.last_completed_on DESC NULLS LAST, s.id
+     LIMIT 1
    ) sched ON true
    LEFT JOIN LATERAL (
      SELECT
