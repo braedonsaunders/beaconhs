@@ -87,8 +87,13 @@ export async function setEquipmentInspectionDeleted(formData: FormData) {
           eq(equipmentInspectionRecords.id, id),
         ),
       )
-    if (record.equipmentItemId) {
-      await reconcileEquipmentInspectionDatesInTx(tx, ctx.tenantId, record.equipmentItemId)
+    if (record.status === 'submitted' || record.status === 'closed') {
+      await reconcileEquipmentInspectionDatesInTx(
+        tx,
+        ctx.tenantId,
+        record,
+        restore ? 'add' : 'remove',
+      )
     }
     await recordAuditInTransaction(tx, ctx, {
       entityType: 'equipment_inspection_record',

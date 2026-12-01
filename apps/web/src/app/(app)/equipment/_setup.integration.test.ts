@@ -14,6 +14,7 @@ import {
   equipmentInspectionTypes,
   equipmentInspectionRecords,
   equipmentInspectionCriteria,
+  equipmentInspectionRecordCriteria,
   equipmentInspectionSchedules,
   equipmentLogEntries,
   auditLog,
@@ -24,7 +25,8 @@ import { evaluateServicePlan, type ServiceRule } from '@beaconhs/db/equipment-se
 import type { RequestContext } from '@beaconhs/tenant'
 import { emptyEquipmentSetup, type EquipmentSetupInput } from '@/lib/equipment/setup'
 import { createEquipmentFromSetup } from './_setup-actions'
-import { startEquipmentInspection } from './inspections/_actions'
+import { reopenEquipmentInspection, startEquipmentInspection } from './inspections/_actions'
+import { finaliseEquipmentInspection } from './inspections/_lib'
 import { recordServiceCompletion, saveServicePlan, saveEquipmentMeter } from './_service-actions'
 const url = process.env.DATABASE_URL,
   adminUrl = process.env.SUPERADMIN_DATABASE_URL
@@ -465,6 +467,78 @@ describe('atomic guided equipment setup and servicing', () => {
         .where(eq(equipmentInspectionRecords.equipmentNameSnapshot, 'Unregistered rental QA')),
     )
     expect(rental[0]).toMatchObject({ isPreUse: true, isRental: true, equipmentItemId: null })
+  })
+
+  it('keeps pre-use checks and backdated checklists from overwriting schedule dates', async () => {
+    const input = setup()
+    expect(await createEquipmentFromSetup(input)).toMatchObject({ ok: true })
+    const equipmentItemId = input.requestId
+    const [schedule] = (await rowsFor(equipmentItemId)).schedules
+    expect(schedule).toBeDefined()
+    const inspectionTypeId = schedule!.inspectionTypeId!
+    const readSchedule = async () => (await rowsFor(equipmentItemId)).schedules[0]
+    const record = async (date: string, isPreUse: boolean) =>
+      ctx.db(async (tx) => {
+        const id = randomUUID()
+        await tx.insert(equipmentInspectionRecords).values({
+          id,
+          tenantId,
+          equipmentItemId,
+          inspectionTypeId,
+          reference: id,
+          occurredAt: new Date(date + 'T12:00:00Z'),
+          isPreUse,
+        })
+        await tx.insert(equipmentInspectionRecordCriteria).values({
+          tenantId,
+          recordId: id,
+          questionTextSnapshot: 'Ready for work?',
+          sequence: 0,
+          answer: 'pass',
+        })
+        return id
+      })
+    await ctx.db((tx) =>
+      tx
+        .update(equipmentInspectionSchedules)
+        .set({ lastCompletedOn: '2025-12-11', nextDueOn: '2026-03-11' })
+        .where(eq(equipmentInspectionSchedules.id, schedule!.id)),
+    )
+
+    const preUse = await record('2026-05-20', true)
+    expect(await finaliseEquipmentInspection(ctx, preUse)).toMatchObject({ ok: true })
+    const backdated = await record('2025-03-11', false)
+    expect(await finaliseEquipmentInspection(ctx, backdated)).toMatchObject({ ok: true })
+    expect(await readSchedule()).toMatchObject({
+      lastCompletedOn: '2025-12-11',
+      nextDueOn: '2026-03-11',
+    })
+    expect((await rowsFor(equipmentItemId)).items[0]?.lastPreUseInspectionAt).toEqual(
+      new Date('2026-05-20T12:00:00Z'),
+    )
+
+    const form = new FormData()
+    form.set('recordId', backdated)
+    await reopenEquipmentInspection(form)
+    expect(await readSchedule()).toMatchObject({
+      lastCompletedOn: '2025-12-11',
+      nextDueOn: '2026-03-11',
+    })
+
+    const scheduled = await record('2026-04-11', false)
+    expect(await finaliseEquipmentInspection(ctx, scheduled)).toMatchObject({ ok: true })
+    expect(await readSchedule()).toMatchObject({
+      lastCompletedOn: '2026-04-11',
+      nextDueOn: '2026-07-11',
+    })
+    const nextScheduled = await record('2026-07-11', false)
+    expect(await finaliseEquipmentInspection(ctx, nextScheduled)).toMatchObject({ ok: true })
+    form.set('recordId', nextScheduled)
+    await reopenEquipmentInspection(form)
+    expect(await readSchedule()).toMatchObject({
+      lastCompletedOn: '2026-04-11',
+      nextDueOn: '2026-07-11',
+    })
   })
 
   it('starts the pre-use set up on a unit even when its form is bound to another equipment type, and returns refusals', async () => {

@@ -782,8 +782,7 @@ export async function reopenEquipmentInspection(formData: FormData) {
         locked: equipmentInspectionRecords.locked,
       })
     if (!updated) throw new Error('Equipment inspection changed before it could be reopened')
-    if (record.equipmentItemId)
-      await reconcileEquipmentInspectionDatesInTx(tx, ctx.tenantId, record.equipmentItemId)
+    await reconcileEquipmentInspectionDatesInTx(tx, ctx.tenantId, record, 'remove')
     await recordAuditInTransaction(tx, ctx, {
       entityType: 'equipment_inspection_record',
       entityId: recordId,

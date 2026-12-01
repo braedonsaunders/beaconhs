@@ -121,11 +121,13 @@ describe('equipment inspection atomicity contract', () => {
     expect(submit).toContain('record.failsSpawnWorkOrders')
     expect(submit).toContain('record.intervalValue')
     expect(submit).toContain('record.intervalUnit')
-    expect(submit).toContain('reconcileEquipmentInspectionDatesInTx(tx, ctx.tenantId, item.id)')
+    expect(submit).toContain(
+      "reconcileEquipmentInspectionDatesInTx(tx, ctx.tenantId, record, 'add')",
+    )
     const reconcile = library.slice(
       library.indexOf('export async function reconcileEquipmentInspectionDatesInTx'),
     )
-    expect(reconcile).toContain('eq(equipmentInspectionRecords.isPreUse, true)')
+    expect(reconcile).toContain('eq(equipmentInspectionRecords.isPreUse, record.isPreUse)')
     expect(reconcile).toContain(
       "inArray(equipmentInspectionRecords.status, ['submitted', 'closed'])",
     )

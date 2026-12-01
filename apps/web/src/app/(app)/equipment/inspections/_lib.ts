@@ -509,12 +509,7 @@ export async function finaliseEquipmentInspection(
       .returning({ id: equipmentInspectionRecords.id })
     if (!submitted) throw new Error('Equipment inspection changed before it could be submitted')
 
-    // A pre-use template stamps the item's pre-use timestamp; every submitted
-    // inspection also advances the item's matching active schedules (per-unit
-    // cadences drive overdue tracking, the maintenance cockpit, and compliance
-    // signals). Each schedule advances by its OWN interval, from this
-    // inspection's date.
-    if (item) await reconcileEquipmentInspectionDatesInTx(tx, ctx.tenantId, item.id)
+    await reconcileEquipmentInspectionDatesInTx(tx, ctx.tenantId, record, 'add')
 
     await recordModuleFlowEvent(tx, ctx, {
       subjectId: recordId,
@@ -568,12 +563,19 @@ export async function syncInspectionHoursInTx(
   })
 }
 
-/** Reconcile the latest retained completed check after submit, reopen, delete or restore. */
+/** Update the pre-use stamp or the schedules affected by a completion change. */
 export async function reconcileEquipmentInspectionDatesInTx(
   tx: EquipmentInspectionTx,
   tenantId: string,
-  itemId: string,
+  record: Pick<
+    typeof equipmentInspectionRecords.$inferSelect,
+    'equipmentItemId' | 'inspectionTypeId' | 'isPreUse' | 'occurredAt'
+  >,
+  change: 'add' | 'remove',
 ): Promise<void> {
+  const itemId = record.equipmentItemId
+  if (!itemId) return
+
   const [item] = await tx
     .select({ id: equipmentItems.id })
     .from(equipmentItems)
@@ -586,17 +588,31 @@ export async function reconcileEquipmentInspectionDatesInTx(
     eq(equipmentInspectionRecords.equipmentItemId, itemId),
     isNull(equipmentInspectionRecords.deletedAt),
     inArray(equipmentInspectionRecords.status, ['submitted', 'closed']),
+    eq(equipmentInspectionRecords.isPreUse, record.isPreUse),
   )
-  const [preUse] = await tx
+  if (record.isPreUse) {
+    const [latest] = await tx
+      .select({ occurredAt: equipmentInspectionRecords.occurredAt })
+      .from(equipmentInspectionRecords)
+      .where(completed)
+      .orderBy(desc(equipmentInspectionRecords.occurredAt))
+      .limit(1)
+    await tx
+      .update(equipmentItems)
+      .set({ lastPreUseInspectionAt: latest?.occurredAt ?? null })
+      .where(eq(equipmentItems.id, itemId))
+    return
+  }
+
+  if (!record.inspectionTypeId) return
+  const [latest] = await tx
     .select({ occurredAt: equipmentInspectionRecords.occurredAt })
     .from(equipmentInspectionRecords)
-    .where(and(completed, eq(equipmentInspectionRecords.isPreUse, true)))
+    .where(and(completed, eq(equipmentInspectionRecords.inspectionTypeId, record.inspectionTypeId)))
     .orderBy(desc(equipmentInspectionRecords.occurredAt))
     .limit(1)
-  await tx
-    .update(equipmentItems)
-    .set({ lastPreUseInspectionAt: preUse?.occurredAt ?? null })
-    .where(eq(equipmentItems.id, itemId))
+  const lastCompletedOn = latest?.occurredAt.toISOString().slice(0, 10) ?? null
+  const changedOn = record.occurredAt.toISOString().slice(0, 10)
   const schedules = await tx
     .select()
     .from(equipmentInspectionSchedules)
@@ -604,22 +620,18 @@ export async function reconcileEquipmentInspectionDatesInTx(
       and(
         eq(equipmentInspectionSchedules.tenantId, tenantId),
         eq(equipmentInspectionSchedules.equipmentItemId, itemId),
+        eq(equipmentInspectionSchedules.inspectionTypeId, record.inspectionTypeId),
         eq(equipmentInspectionSchedules.isActive, true),
       ),
     )
   for (const schedule of schedules) {
-    if (!schedule.inspectionTypeId) continue
-    const [latest] = await tx
-      .select({ occurredAt: equipmentInspectionRecords.occurredAt })
-      .from(equipmentInspectionRecords)
-      .where(
-        and(completed, eq(equipmentInspectionRecords.inspectionTypeId, schedule.inspectionTypeId)),
-      )
-      .orderBy(desc(equipmentInspectionRecords.occurredAt))
-      .limit(1)
-    const lastCompletedOn = latest?.occurredAt.toISOString().slice(0, 10) ?? null
-    // Removing the only check makes its due date overdue again; a manually
-    // scheduled item with no recorded completion keeps its original due date.
+    if (schedule.lastCompletedOn === lastCompletedOn) continue
+    // Backdated records and removal of uncredited checks leave the schedule's
+    // recorded completion intact, including dates imported from another system.
+    if (change === 'add' && schedule.lastCompletedOn && changedOn <= schedule.lastCompletedOn) {
+      continue
+    }
+    if (change === 'remove' && schedule.lastCompletedOn !== changedOn) continue
     const nextDueOn = latest
       ? addInterval(latest.occurredAt, schedule.intervalValue, schedule.intervalUnit)
       : (schedule.lastCompletedOn ?? schedule.nextDueOn)
