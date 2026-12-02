@@ -4,7 +4,7 @@
 // configured template for the `training` module when one is set, else the
 // generic record summary.
 
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { trainingAssessments } from '@beaconhs/db/schema'
 import { can } from '@beaconhs/tenant'
 import { requireRequestContext } from '@/lib/auth'
@@ -36,7 +36,7 @@ export async function GET(
     const [attempt] = await tx
       .select({ personId: trainingAssessments.personId })
       .from(trainingAssessments)
-      .where(eq(trainingAssessments.id, id))
+      .where(and(eq(trainingAssessments.id, id), isNull(trainingAssessments.deletedAt)))
       .limit(1)
     if (!attempt) return false
     if (isProctor) return true

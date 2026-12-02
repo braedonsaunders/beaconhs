@@ -6,8 +6,8 @@ import { GeneratedText, GeneratedValue } from '@/i18n/generated'
 import { getGeneratedTranslations } from '@/i18n/generated.server'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { asc, eq } from 'drizzle-orm'
-import { Award, Check, FileText, X } from 'lucide-react'
+import { and, asc, eq } from 'drizzle-orm'
+import { Award, Check, FileText, RotateCcw, Trash2, X } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -25,6 +25,7 @@ import {
   trainingAssessmentTypes,
   trainingAssessments,
   trainingCourses,
+  trainingLessonProgress,
 } from '@beaconhs/db/schema'
 import { can } from '@beaconhs/tenant'
 import { requireRequestContext } from '@/lib/auth'
@@ -39,7 +40,8 @@ import {
   RecordSyncBanner,
   RecordSyncStatus,
 } from '@/lib/offline-drafts/offline-record'
-import { cancelAssessmentAttempt, reviewAssessmentAttempt } from '../../_actions/assessments'
+import { changeAssessmentLifecycle, reviewAssessmentAttempt } from '../../_actions/assessments'
+import { ConfirmButton } from '@/components/confirm-button'
 import { draftAnswerWire, type QuestionKind } from '../../_lib/grading'
 import { AssessmentAnswerInput } from './_answer-input'
 import { SubmitAttemptButton } from './_submit-attempt-button'
@@ -67,7 +69,7 @@ export default async function AssessmentAttemptDetailPage({
       .from(trainingAssessments)
       .where(eq(trainingAssessments.id, id))
       .limit(1)
-    if (!attempt) return null
+    if (!attempt || (attempt.deletedAt && !isProctor)) return null
     // Per-record visibility (mirrors /training/records/[id]): read.all and
     // proctors see any attempt; everyone else only their own. Closes the
     // read-by-URL gap that exposed colleagues' scores and answers.
@@ -100,14 +102,28 @@ export default async function AssessmentAttemptDetailPage({
       .from(trainingAssessmentResults)
       .where(eq(trainingAssessmentResults.assessmentId, id))
       .orderBy(asc(trainingAssessmentResults.positionSnapshot), asc(trainingAssessmentResults.id))
-    return { attempt, type, person, course, results, isMine }
+    const [creditedLesson] =
+      isProctor && !attempt.deletedAt
+        ? await tx
+            .select({ id: trainingLessonProgress.id })
+            .from(trainingLessonProgress)
+            .where(
+              and(
+                eq(trainingLessonProgress.assessmentId, attempt.id),
+                eq(trainingLessonProgress.status, 'completed'),
+              ),
+            )
+            .limit(1)
+        : []
+    return { attempt, type, person, course, results, isMine, creditedLesson }
   })
 
   if (!data) notFound()
-  const { attempt, type, person, course, results, isMine } = data
+  const { attempt, type, person, course, results, isMine, creditedLesson } = data
   const isMigratedLegacy = attempt.notes?.startsWith('Migrated legacy quiz attempt.') ?? false
 
-  const isInProgress = attempt.status === 'in_progress'
+  const isDeleted = attempt.deletedAt !== null
+  const isInProgress = attempt.status === 'in_progress' && !isDeleted
   const isAwaitingReview = isInProgress && attempt.reviewStatus === 'pending'
   const isAnswering = isInProgress && !isAwaitingReview
   // Only the candidate (or a proctor) may record answers / submit / cancel —
@@ -115,7 +131,16 @@ export default async function AssessmentAttemptDetailPage({
   // gets a read-only sheet instead of controls that would be rejected on POST.
   const canAct = isAnswering && (isMine || isProctor)
   const reviewAction = reviewAssessmentAttempt.bind(null, attempt.id)
-  const cancelAction = cancelAssessmentAttempt.bind(null, attempt.id)
+  const canManage = isProctor && !creditedLesson
+  const canCancel =
+    !isDeleted &&
+    !creditedLesson &&
+    ((isInProgress && (isMine || isProctor)) || (attempt.status === 'submitted' && isProctor))
+  const canReopen = canManage && !isDeleted && !isAnswering
+  const cancelAction = changeAssessmentLifecycle.bind(null, attempt.id, 'cancel')
+  const reopenAction = changeAssessmentLifecycle.bind(null, attempt.id, 'reopen')
+  const deleteAction = changeAssessmentLifecycle.bind(null, attempt.id, 'delete')
+  const restoreAction = changeAssessmentLifecycle.bind(null, attempt.id, 'restore')
 
   return (
     <OfflineRecordProvider module="training-assessments" recordId={attempt.id} editable={canAct}>
@@ -131,7 +156,11 @@ export default async function AssessmentAttemptDetailPage({
               <div className="flex flex-wrap items-center gap-2">
                 <GeneratedValue
                   value={
-                    isAwaitingReview ? (
+                    isDeleted ? (
+                      <Badge variant="outline">
+                        <GeneratedValue value="Deleted" />
+                      </Badge>
+                    ) : isAwaitingReview ? (
                       <Badge variant="warning">
                         <GeneratedValue value="Awaiting review" />
                       </Badge>
@@ -162,13 +191,73 @@ export default async function AssessmentAttemptDetailPage({
               </div>
             }
             actions={
-              <RecordActionMenu>
-                <DownloadLink href={`/training/assessments/${attempt.id}/pdf`}>
-                  <FileText size={14} /> <GeneratedText id="m_016088be0b1e51" />
-                </DownloadLink>
+              <RecordActionMenu
+                destructive={
+                  <>
+                    {canCancel ? (
+                      <form action={cancelAction}>
+                        <ConfirmButton
+                          tone="danger"
+                          message={tGeneratedValue(
+                            attempt.status === 'submitted'
+                              ? 'Void this assessment and revoke any training record or certificate it issued?'
+                              : 'Cancel this assessment attempt? The answers will stay in its history.',
+                          )}
+                        >
+                          <X size={14} />{' '}
+                          <GeneratedValue
+                            value={
+                              attempt.status === 'submitted' ? 'Void assessment' : 'Cancel attempt'
+                            }
+                          />
+                        </ConfirmButton>
+                      </form>
+                    ) : null}
+                    {canManage && !isDeleted ? (
+                      <form action={deleteAction}>
+                        <ConfirmButton
+                          tone="danger"
+                          message={tGeneratedValue(
+                            'Delete this assessment and revoke any training record or certificate it issued? Training staff can restore the attempt to history.',
+                          )}
+                        >
+                          <Trash2 size={14} /> <GeneratedValue value="Delete assessment" />
+                        </ConfirmButton>
+                      </form>
+                    ) : null}
+                  </>
+                }
+              >
+                {!isDeleted ? (
+                  <DownloadLink href={`/training/assessments/${attempt.id}/pdf`}>
+                    <FileText size={14} /> <GeneratedText id="m_016088be0b1e51" />
+                  </DownloadLink>
+                ) : null}
+                {canReopen ? (
+                  <form action={reopenAction}>
+                    <ConfirmButton
+                      message={tGeneratedValue(
+                        'Reopen this assessment for edits? This clears its result and revokes any training record or certificate it issued.',
+                      )}
+                    >
+                      <RotateCcw size={14} /> <GeneratedValue value="Reopen for edits" />
+                    </ConfirmButton>
+                  </form>
+                ) : null}
+                {isDeleted && isProctor ? (
+                  <form action={restoreAction}>
+                    <ConfirmButton
+                      message={tGeneratedValue(
+                        'Restore this assessment to history? Any revoked credentials stay revoked.',
+                      )}
+                    >
+                      <RotateCcw size={14} /> <GeneratedValue value="Restore assessment" />
+                    </ConfirmButton>
+                  </form>
+                ) : null}
                 <GeneratedValue
                   value={
-                    attempt.status === 'submitted' && attempt.passed ? (
+                    !isDeleted && attempt.status === 'submitted' && attempt.passed ? (
                       <Link href={`/training/assessments/${attempt.id}/certificate`}>
                         <Award size={14} /> <GeneratedText id="m_12069317ccd53b" />
                       </Link>
@@ -180,6 +269,11 @@ export default async function AssessmentAttemptDetailPage({
           />
 
           <RecordSyncBanner />
+          {creditedLesson ? (
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              <GeneratedValue value="Assessment used as evidence for a completed course lesson." />
+            </p>
+          ) : null}
 
           <DetailGrid
             rows={[
@@ -399,15 +493,7 @@ export default async function AssessmentAttemptDetailPage({
                       <GeneratedValue
                         value={
                           canAct ? (
-                            <div className="flex items-center justify-between gap-2 pt-2">
-                              <form action={cancelAction}>
-                                <button
-                                  type="submit"
-                                  className="inline-flex items-center rounded border border-slate-200 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800/60"
-                                >
-                                  <GeneratedText id="m_1a7698c35ef272" />
-                                </button>
-                              </form>
+                            <div className="flex justify-end pt-2">
                               <SubmitAttemptButton attemptId={attempt.id} graded={attempt.graded} />
                             </div>
                           ) : isAwaitingReview ? (

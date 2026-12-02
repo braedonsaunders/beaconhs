@@ -12,6 +12,7 @@ import {
   trainingAssessments,
   trainingCertificates,
   trainingCourses,
+  trainingLessonProgress,
   trainingRecords,
 } from '@beaconhs/db/schema'
 import { can, type RequestContext } from '@beaconhs/tenant'
@@ -219,7 +220,8 @@ async function finalizeAssessmentAttempt(
     subjectId: attempt.id,
     moduleKey: 'training',
     event: 'on_submit',
-    occurrenceKey: attempt.id,
+    expectedCompletedAt: completedAt.toISOString(),
+    occurrenceKey: completedAt.toISOString(),
   })
 
   const targets: ComplianceEvidenceTarget[] = [
@@ -271,7 +273,7 @@ export async function submitAssessmentAttempt(attemptId: string): Promise<Attemp
       const [attempt] = await tx
         .select()
         .from(trainingAssessments)
-        .where(eq(trainingAssessments.id, attemptId))
+        .where(and(eq(trainingAssessments.id, attemptId), isNull(trainingAssessments.deletedAt)))
         .for('update')
         .limit(1)
       if (!attempt) throw new AttemptSubmitError('Attempt not found')
@@ -385,7 +387,7 @@ export async function reviewAssessmentAttempt(attemptId: string, formData: FormD
     const [attempt] = await tx
       .select()
       .from(trainingAssessments)
-      .where(eq(trainingAssessments.id, attemptId))
+      .where(and(eq(trainingAssessments.id, attemptId), isNull(trainingAssessments.deletedAt)))
       .for('update')
       .limit(1)
     if (!attempt) throw new Error('Attempt not found')
@@ -441,90 +443,191 @@ export async function reviewAssessmentAttempt(attemptId: string, formData: FormD
   revalidatePath('/training')
 }
 
-/**
- * Cancel an in-progress attempt, or void a submitted one. Voiding a submitted
- * attempt is training-staff-only, and revokes the training record (plus any
- * issued certificates) it minted — the credential must not outlive the voided
- * evidence.
- */
-export async function cancelAssessmentAttempt(attemptId: string) {
+export async function changeAssessmentLifecycle(
+  attemptId: string,
+  action: 'cancel' | 'reopen' | 'delete' | 'restore',
+) {
   const ctx = await requireRequestContext()
-  if (!ctx.tenantId) throw new Error('No active tenant')
-  const myPersonId = await resolveMyPersonId(ctx)
+  if (!ctx.tenantId || !isUuid(attemptId)) throw new Error('Attempt not found')
+  const isProctor = canProctorAssessments(ctx)
+  if (!['cancel', 'reopen', 'delete', 'restore'].includes(action)) {
+    throw new Error('Unknown assessment action')
+  }
+  if (action !== 'cancel' && !isProctor) throw new Error('Only training staff can manage attempts')
+  const myPersonId = isProctor ? null : await resolveMyPersonId(ctx)
 
   await ctx.db(async (tx) => {
     const [attempt] = await tx
-      .select({
-        personId: trainingAssessments.personId,
-        status: trainingAssessments.status,
-        typeId: trainingAssessments.typeId,
-        trainingRecordId: trainingAssessments.trainingRecordId,
-        complianceObligationId: trainingAssessments.complianceObligationId,
-      })
+      .select()
       .from(trainingAssessments)
       .where(eq(trainingAssessments.id, attemptId))
       .for('update')
       .limit(1)
-    if (!attempt) throw new Error('Attempt not found')
-    if (attempt.personId !== myPersonId && !canProctorAssessments(ctx)) {
-      throw new Error('That assessment attempt is not yours')
+    if (!attempt || (!isProctor && attempt.personId !== myPersonId)) {
+      throw new Error('Attempt not found')
     }
-    if (attempt.status === 'cancelled') {
-      return { changed: false, wasSubmitted: false, revokedRecordId: null as string | null }
+    if (action === 'restore' ? !attempt.deletedAt : attempt.deletedAt) {
+      if (action === 'delete' || action === 'restore') return
+      throw new Error('Attempt is deleted')
     }
     const wasSubmitted = attempt.status === 'submitted'
-    if (wasSubmitted && !canProctorAssessments(ctx)) {
+    if (action === 'cancel' && wasSubmitted && !isProctor) {
       throw new Error('Only training staff can void a submitted attempt')
     }
+    if (action === 'cancel' && attempt.status === 'cancelled') return
+    if (
+      action === 'reopen' &&
+      attempt.status === 'in_progress' &&
+      attempt.reviewStatus !== 'pending'
+    )
+      return
+
+    if (action !== 'restore') {
+      const [creditedLesson] = await tx
+        .select({ id: trainingLessonProgress.id })
+        .from(trainingLessonProgress)
+        .where(
+          and(
+            eq(trainingLessonProgress.tenantId, ctx.tenantId),
+            eq(trainingLessonProgress.assessmentId, attempt.id),
+            eq(trainingLessonProgress.status, 'completed'),
+          ),
+        )
+        .limit(1)
+      if (creditedLesson) throw new Error('This quiz is evidence for a completed course lesson.')
+    }
+
+    const now = new Date()
+    const targets: ComplianceEvidenceTarget[] = [
+      { sourceModule: 'training', targetRef: { assessmentTypeId: attempt.typeId } },
+    ]
     let revokedRecordId: string | null = null
-    let revokedCourseId: string | null = null
-    if (wasSubmitted && attempt.trainingRecordId) {
+    if (action !== 'restore' && wasSubmitted && attempt.trainingRecordId) {
+      const reason =
+        'Assessment attempt ' +
+        (action === 'reopen' ? 'reopened' : action === 'delete' ? 'deleted' : 'voided')
       const [revokedRecord] = await tx
         .update(trainingRecords)
-        .set({ deletedAt: new Date(), notes: 'Revoked: assessment attempt voided' })
+        .set({ deletedAt: now })
         .where(
           and(eq(trainingRecords.id, attempt.trainingRecordId), isNull(trainingRecords.deletedAt)),
         )
         .returning({ id: trainingRecords.id, courseId: trainingRecords.courseId })
       await tx
         .update(trainingCertificates)
-        .set({ revokedAt: new Date(), revokedReason: 'Assessment attempt voided' })
+        .set({ revokedAt: now, revokedReason: reason })
         .where(
           and(
             eq(trainingCertificates.recordId, attempt.trainingRecordId),
             isNull(trainingCertificates.revokedAt),
           ),
         )
-      revokedRecordId = revokedRecord?.id ?? null
-      revokedCourseId = revokedRecord?.courseId ?? null
+      if (revokedRecord) {
+        revokedRecordId = revokedRecord.id
+        if (revokedRecord.courseId) {
+          targets.push({
+            sourceModule: 'training',
+            targetRef: { courseId: revokedRecord.courseId },
+          })
+        }
+      }
     }
+
+    let previousGrades: unknown
+    let updates: Partial<typeof trainingAssessments.$inferInsert>
+    let summary: string
+    if (action === 'reopen') {
+      if (attempt.complianceObligationId) {
+        const [other] = await tx
+          .select({ id: trainingAssessments.id })
+          .from(trainingAssessments)
+          .where(
+            and(
+              eq(trainingAssessments.complianceObligationId, attempt.complianceObligationId),
+              eq(trainingAssessments.personId, attempt.personId),
+              eq(trainingAssessments.status, 'in_progress'),
+              isNull(trainingAssessments.deletedAt),
+            ),
+          )
+          .limit(1)
+        if (other && other.id !== attemptId) {
+          throw new Error('An active attempt already exists for this requirement.')
+        }
+      }
+      previousGrades = await tx
+        .select({
+          id: trainingAssessmentResults.id,
+          correct: trainingAssessmentResults.correct,
+          pointsAwarded: trainingAssessmentResults.pointsAwarded,
+          reviewNotes: trainingAssessmentResults.reviewNotes,
+        })
+        .from(trainingAssessmentResults)
+        .where(eq(trainingAssessmentResults.assessmentId, attempt.id))
+      await tx
+        .update(trainingAssessmentResults)
+        .set({ correct: null, pointsAwarded: 0, reviewNotes: null })
+        .where(eq(trainingAssessmentResults.assessmentId, attempt.id))
+      updates = {
+        status: 'in_progress',
+        reviewStatus: 'not_required',
+        score: null,
+        pointsAwarded: null,
+        passed: null,
+        submittedAt: null,
+        completedAt: null,
+        submittedByTenantUserId: null,
+        reviewedAt: null,
+        reviewedByTenantUserId: null,
+        trainingRecordId: null,
+      }
+      summary = 'Reopened assessment for edits'
+    } else if (action === 'restore') {
+      updates = { deletedAt: null }
+      summary = 'Restored deleted assessment to history'
+    } else {
+      updates = {
+        status: 'cancelled',
+        completedAt: attempt.completedAt ?? now,
+        ...(action === 'delete' ? { deletedAt: now } : {}),
+      }
+      summary =
+        action === 'delete'
+          ? 'Deleted assessment and retained its history'
+          : wasSubmitted
+            ? 'Voided submitted assessment'
+            : 'Cancelled assessment'
+    }
+
     await tx
       .update(trainingAssessments)
-      .set({ status: 'cancelled', completedAt: new Date() })
+      .set({ ...updates, updatedAt: now })
       .where(eq(trainingAssessments.id, attemptId))
-    const targets: ComplianceEvidenceTarget[] = [
-      { sourceModule: 'training', targetRef: { assessmentTypeId: attempt.typeId } },
-    ]
-    if (revokedRecordId && revokedCourseId) {
-      targets.push({
-        sourceModule: 'training' as const,
-        targetRef: { courseId: revokedCourseId },
-      })
-    }
     await materializeEvidenceTargetsObligations(tx, ctx.tenantId, targets)
-
     await recordAuditInTransaction(tx, ctx, {
       entityType: 'training_assessment',
       entityId: attemptId,
-      action: 'update',
-      summary: wasSubmitted
-        ? `Voided submitted assessment attempt ${attemptId}`
-        : `Cancelled assessment attempt ${attemptId}`,
-      metadata: revokedRecordId ? { revokedTrainingRecordId: revokedRecordId } : undefined,
+      action: action === 'delete' ? 'delete' : 'update',
+      summary,
+      before: {
+        status: attempt.status,
+        reviewStatus: attempt.reviewStatus,
+        score: attempt.score,
+        passed: attempt.passed,
+        pointsAwarded: attempt.pointsAwarded,
+        submittedAt: attempt.submittedAt,
+        completedAt: attempt.completedAt,
+        reviewedAt: attempt.reviewedAt,
+        submittedByTenantUserId: attempt.submittedByTenantUserId,
+        reviewedByTenantUserId: attempt.reviewedByTenantUserId,
+        trainingRecordId: attempt.trainingRecordId,
+        deletedAt: attempt.deletedAt,
+      },
+      after: updates,
+      metadata: { revokedTrainingRecordId: revokedRecordId, previousGrades },
     })
-    return { changed: true, wasSubmitted, revokedRecordId }
   })
   revalidatePath(`/training/assessments/${attemptId}`)
   revalidatePath('/training/assessments')
   revalidatePath('/training')
+  if (action === 'delete') redirect('/training/assessments?status=deleted')
 }

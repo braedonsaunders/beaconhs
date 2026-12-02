@@ -21,6 +21,7 @@ export async function executeModuleFlowsNow(
     event: TriggerData['trigger']
     subjectId: string
     toStatus?: string
+    expectedCompletedAt?: string
   },
   executionId?: string,
 ): Promise<{ ran: string[]; failed: string[] }> {
@@ -46,6 +47,14 @@ export async function executeModuleFlowsNow(
   const adapter = buildFlowAdapter(ctx, 'module', args.moduleKey, args.subjectId)
   if (!adapter) return { ran: [], failed: [] }
   const values = await adapter.loadValues()
+  if (
+    args.moduleKey === 'training' &&
+    args.event === 'on_submit' &&
+    (values.status !== 'submitted' ||
+      (args.expectedCompletedAt && values.completed_at_iso !== args.expectedCompletedAt))
+  ) {
+    return { ran: [], failed: [] }
+  }
   if (
     args.moduleKey === 'training-classes' &&
     (args.event === 'class_confirmed' || args.event === 'class_reminder') &&

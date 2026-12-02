@@ -180,6 +180,13 @@ Your answers save as you go, to this device first, so you can answer with no sig
 
 Use **Actions → Print / PDF** in the assessment header for a paper copy in the same question order as the page, including every answer choice and your selected answer. Results use a green check for correct answers and a red cross for incorrect answers. Training staff can also see the correct answer after submission. A passed assessment also offers **Certificate**.
 
+## Manage an assessment attempt
+
+1. Open an attempt and select **Actions**. Choose **Cancel attempt** to stop an unfinished assessment. Training staff can use **Void assessment** to invalidate a submitted result.
+2. Training staff can choose **Reopen for edits** to unlock answers and clear the result. Confirm before proceeding. Voiding or reopening a submitted assessment revokes any training record and certificate issued by that attempt.
+3. Choose **Delete assessment** to remove the attempt from the regular list and revoke credentials issued by the attempt. To find it again, filter **Assessments** by **Deleted**. Open it and choose **Actions → Restore assessment** to return it to history. Revoked credentials stay revoked.
+4. A quiz used as evidence for a completed course lesson stays locked to protect that course's completion history.
+
 ${CSV_EXPORT_LIMIT_GUIDANCE}
 
 ## Tips

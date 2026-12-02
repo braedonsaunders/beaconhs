@@ -4,7 +4,7 @@ import { GeneratedText, GeneratedValue } from '@/i18n/generated'
 import Link from 'next/link'
 import { SmartBackLink } from '@/components/smart-back-link'
 import { ClipboardList } from 'lucide-react'
-import { and, asc, count, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm'
 import {
   Badge,
   Button,
@@ -132,7 +132,7 @@ export default async function AssessmentTypesPage({
         ),
         attemptCount: sql<number>`count(distinct ${trainingAssessments.id})`.mapWith(Number),
         passCount:
-          sql<number>`count(distinct case when ${trainingAssessments.passed} = true then ${trainingAssessments.id} end)`.mapWith(
+          sql<number>`count(distinct case when ${trainingAssessments.status} = 'submitted' and ${trainingAssessments.passed} = true then ${trainingAssessments.id} end)`.mapWith(
             Number,
           ),
       })
@@ -142,7 +142,13 @@ export default async function AssessmentTypesPage({
         trainingAssessmentTypeQuestions,
         eq(trainingAssessmentTypeQuestions.typeId, trainingAssessmentTypes.id),
       )
-      .leftJoin(trainingAssessments, eq(trainingAssessments.typeId, trainingAssessmentTypes.id))
+      .leftJoin(
+        trainingAssessments,
+        and(
+          eq(trainingAssessments.typeId, trainingAssessmentTypes.id),
+          isNull(trainingAssessments.deletedAt),
+        ),
+      )
       .where(whereClause)
       .groupBy(trainingAssessmentTypes.id, trainingCourses.id)
       .orderBy(...orderBy)

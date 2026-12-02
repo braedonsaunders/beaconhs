@@ -3,7 +3,7 @@ import 'server-only'
 // Training FlowSubjectAdapter — subject = a training ASSESSMENT (attempt).
 // Field-map keys mirror MODULE_FLOW_PROFILES.training.
 
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq, isNull } from 'drizzle-orm'
 import {
   people,
   trainingAssessmentResults,
@@ -60,7 +60,9 @@ export function createTrainingFlowAdapter(
             eq(trainingAssessmentTypes.id, trainingAssessments.typeId),
           )
           .leftJoin(people, eq(people.id, trainingAssessments.personId))
-          .where(eq(trainingAssessments.id, assessmentId))
+          .where(
+            and(eq(trainingAssessments.id, assessmentId), isNull(trainingAssessments.deletedAt)),
+          )
           .limit(1),
       )
       if (!head) return {}
@@ -116,6 +118,7 @@ export function createTrainingFlowAdapter(
           formalName: head.pFormal,
         }),
         completed_at: fmtDateTime(a.completedAt, ctx.timezone),
+        completed_at_iso: a.completedAt?.toISOString() ?? null,
         // FK ids for conditions / recipient `field` targets.
         type_id: a.typeId ?? null,
         person_id: a.personId ?? null,
@@ -150,7 +153,9 @@ export function createTrainingFlowAdapter(
         tx
           .select({ tuid: trainingAssessments.submittedByTenantUserId })
           .from(trainingAssessments)
-          .where(eq(trainingAssessments.id, assessmentId))
+          .where(
+            and(eq(trainingAssessments.id, assessmentId), isNull(trainingAssessments.deletedAt)),
+          )
           .limit(1),
       )
       const tuid = a?.tuid ?? null

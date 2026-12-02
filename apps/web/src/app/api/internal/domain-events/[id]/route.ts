@@ -115,6 +115,7 @@ export async function POST(
           event: command.event,
           subjectId: command.subjectId,
           toStatus: command.toStatus,
+          expectedCompletedAt: command.expectedCompletedAt,
         },
         event.id,
       )

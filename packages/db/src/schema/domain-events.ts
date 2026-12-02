@@ -67,6 +67,7 @@ export type DomainWebCommand =
         | 'class_confirmed'
         | 'class_reminder'
       toStatus?: string
+      expectedCompletedAt?: string
       actor: DomainEventActor
     }
   | {

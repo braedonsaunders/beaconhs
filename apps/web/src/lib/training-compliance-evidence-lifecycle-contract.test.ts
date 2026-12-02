@@ -142,11 +142,11 @@ describe('training compliance evidence lifecycle', () => {
     const submit = between(
       assessmentActions,
       'export async function submitAssessmentAttempt',
-      'export async function cancelAssessmentAttempt',
+      'export async function changeAssessmentLifecycle',
     )
     const cancel = between(
       assessmentActions,
-      'export async function cancelAssessmentAttempt',
+      'export async function changeAssessmentLifecycle',
       "revalidatePath('/training')",
     )
 
@@ -160,7 +160,7 @@ describe('training compliance evidence lifecycle', () => {
     expect(finalize).toContain('await materializeEvidenceTargetsObligations(')
     expect(finalize).toContain('await recordAuditInTransaction(tx, ctx')
     expect(submit).toContain('return finalizeAssessmentAttempt(tx, ctx, attempt')
-    expect(cancel).toContain('targetRef: { courseId: revokedCourseId }')
+    expect(cancel).toContain('targetRef: { courseId: revokedRecord.courseId }')
     expect(cancel).toContain(
       '.returning({ id: trainingRecords.id, courseId: trainingRecords.courseId })',
     )

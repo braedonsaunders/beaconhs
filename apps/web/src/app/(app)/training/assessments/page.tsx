@@ -7,7 +7,20 @@ import { GeneratedText, GeneratedValue } from '@/i18n/generated'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowRight, ClipboardCheck } from 'lucide-react'
-import { and, asc, count, desc, eq, ilike, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  ilike,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm'
 import {
   Badge,
   Button,
@@ -86,7 +99,7 @@ export default async function AssessmentsPage({
     perPage: 25,
     allowedSorts: SORTS,
   })
-  const statusFilter = pickString(sp.status) ?? 'all'
+  const requestedStatus = pickString(sp.status) ?? 'all'
   const personFilter = pickString(sp.person)
   const typeFilter = pickString(sp.type)
   const courseFilter = pickString(sp.course)
@@ -103,6 +116,8 @@ export default async function AssessmentsPage({
   // read.self holders are scoped to their own attempts by moduleScopeWhere
   // below. No qualifying permission at all → 404, mirroring /training/records.
   const isProctor = can(ctx, 'training.record.create') || can(ctx, 'training.class.manage')
+  const showDeleted = isProctor && requestedStatus === 'deleted'
+  const statusFilter = !isProctor && requestedStatus === 'deleted' ? 'all' : requestedStatus
   if (
     !ctx.isSuperAdmin &&
     !isProctor &&
@@ -119,7 +134,11 @@ export default async function AssessmentsPage({
           personCol: trainingAssessments.personId,
         })
     const filters: SQL<unknown>[] = []
-    filters.push(isNull(trainingAssessments.deletedAt))
+    filters.push(
+      showDeleted
+        ? isNotNull(trainingAssessments.deletedAt)
+        : isNull(trainingAssessments.deletedAt),
+    )
     if (vis) filters.push(vis)
     if (params.q) {
       const term = `%${params.q}%`
@@ -230,15 +249,17 @@ export default async function AssessmentsPage({
         reviewStatus: trainingAssessments.reviewStatus,
         graded: trainingAssessments.graded,
         passed: trainingAssessments.passed,
+        deleted: sql<boolean>`${trainingAssessments.deletedAt} is not null`,
         c: count(),
       })
       .from(trainingAssessments)
-      .where(and(isNull(trainingAssessments.deletedAt), vis))
+      .where(and(isProctor ? undefined : isNull(trainingAssessments.deletedAt), vis))
       .groupBy(
         trainingAssessments.status,
         trainingAssessments.reviewStatus,
         trainingAssessments.graded,
         trainingAssessments.passed,
+        sql`${trainingAssessments.deletedAt} is not null`,
       )
 
     const sc: Record<string, number> = {
@@ -249,8 +270,13 @@ export default async function AssessmentsPage({
       pass: 0,
       fail: 0,
       cancelled: 0,
+      deleted: 0,
     }
     for (const c of counts) {
+      if (c.deleted) {
+        sc.deleted = (sc.deleted ?? 0) + Number(c.c)
+        continue
+      }
       sc.all = (sc.all ?? 0) + Number(c.c)
       if (c.status === 'in_progress' && c.reviewStatus === 'pending') {
         sc.awaiting_review = (sc.awaiting_review ?? 0) + Number(c.c)
@@ -384,7 +410,10 @@ export default async function AssessmentsPage({
               currentParams={sp}
               paramKey="status"
               label={tGenerated('m_0b9da892d6faf0')}
-              options={STATUS_OPTIONS.map((o) => ({
+              options={[
+                ...STATUS_OPTIONS,
+                ...(isProctor ? [{ value: 'deleted', label: 'Deleted' }] : []),
+              ].map((o) => ({
                 ...o,
                 count: statusCounts[o.value],
               }))}
@@ -637,8 +666,12 @@ export default async function AssessmentsPage({
                           <TableCell>
                             <GeneratedValue
                               value={
-                                attempt.status === 'in_progress' &&
-                                attempt.reviewStatus === 'pending' ? (
+                                attempt.deletedAt ? (
+                                  <Badge variant="outline">
+                                    <GeneratedValue value="Deleted" />
+                                  </Badge>
+                                ) : attempt.status === 'in_progress' &&
+                                  attempt.reviewStatus === 'pending' ? (
                                   <Badge variant="warning">
                                     <GeneratedValue value="Awaiting review" />
                                   </Badge>
@@ -671,14 +704,16 @@ export default async function AssessmentsPage({
                               <Link href={`/training/assessments/${attempt.id}`}>
                                 <GeneratedValue
                                   value={
-                                    attempt.status === 'in_progress' &&
-                                    attempt.reviewStatus === 'pending' &&
-                                    isProctor
-                                      ? 'Review'
+                                    attempt.deletedAt
+                                      ? 'View'
                                       : attempt.status === 'in_progress' &&
-                                          (isProctor || attempt.personId === ctx.personId)
-                                        ? 'Continue'
-                                        : 'View'
+                                          attempt.reviewStatus === 'pending' &&
+                                          isProctor
+                                        ? 'Review'
+                                        : attempt.status === 'in_progress' &&
+                                            (isProctor || attempt.personId === ctx.personId)
+                                          ? 'Continue'
+                                          : 'View'
                                   }
                                 />
                                 <ArrowRight size={14} />

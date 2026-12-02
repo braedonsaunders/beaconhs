@@ -1,6 +1,6 @@
 import { GeneratedText, GeneratedValue } from '@/i18n/generated'
 import { notFound } from 'next/navigation'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import {
   people,
   trainingAssessmentTypes,
@@ -41,7 +41,7 @@ export default async function AssessmentCertificatePage({
     const [attempt] = await tx
       .select()
       .from(trainingAssessments)
-      .where(eq(trainingAssessments.id, id))
+      .where(and(eq(trainingAssessments.id, id), isNull(trainingAssessments.deletedAt)))
       .limit(1)
     if (!attempt) return null
     if (

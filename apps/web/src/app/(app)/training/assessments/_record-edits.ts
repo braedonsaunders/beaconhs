@@ -12,7 +12,7 @@
 // are checked against the question with the submission's own rules
 // (unanswered stays allowed until submit).
 
-import { and, eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { people, trainingAssessmentResults, trainingAssessments } from '@beaconhs/db/schema'
 import { can } from '@beaconhs/tenant'
 import { recordAuditInTransaction } from '@/lib/audit'
@@ -43,7 +43,11 @@ export const trainingAssessmentRecordSaver = defineRecordSaver<AttemptRow>('trai
       .select()
       .from(trainingAssessments)
       .where(
-        and(eq(trainingAssessments.id, attemptId), eq(trainingAssessments.tenantId, ctx.tenantId)),
+        and(
+          eq(trainingAssessments.id, attemptId),
+          eq(trainingAssessments.tenantId, ctx.tenantId),
+          isNull(trainingAssessments.deletedAt),
+        ),
       )
       .limit(1)
       .for('update')
