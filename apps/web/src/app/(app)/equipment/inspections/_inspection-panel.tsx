@@ -24,10 +24,9 @@ import {
 } from '@beaconhs/db/schema'
 import { assertCan, can } from '@beaconhs/tenant'
 import { requireRequestContext } from '@/lib/auth'
-import { canSeeRecord } from '@beaconhs/tenant/visibility'
-import { recentActivityForEntity } from '@/lib/audit'
 import { isUuid, pickString } from '@/lib/list-params'
-import { ActivityFeed } from '@/components/activity-feed'
+import { RecordActivity } from '@/components/record-activity'
+import { Section } from '@/components/section'
 import { InspectionStatusPill } from '@/components/inspection-status-pill'
 import { PhotoGallery } from '@/components/photo-gallery'
 import { CriterionCard, type EqKind } from './[id]/_criteria'
@@ -52,6 +51,8 @@ import {
   updateCriterionPhoto,
   updateRecordPhoto,
 } from './_actions'
+import { InspectionPdfs } from './_inspection-pdfs'
+import { canSeeEquipmentInspection } from './_lib'
 
 const STATUS_VARIANT: Record<string, 'secondary' | 'warning' | 'success'> = {
   draft: 'secondary',
@@ -140,12 +141,7 @@ export async function EquipmentInspectionDrawer({
     if (!row) return null
     // Read-tier guard mirroring the equipment item detail page: site-tier
     // viewers see records at their sites; everyone else only their own.
-    const visible = await canSeeRecord(ctx, tx, {
-      prefix: 'equipment',
-      ownerIds: [row.record.inspectorTenantUserId, row.record.submittedByTenantUserId],
-      siteId: row.record.siteOrgUnitId ?? row.item?.currentSiteOrgUnitId,
-      personId: row.record.inspectorPersonId ?? row.item?.currentHolderPersonId,
-    })
+    const visible = await canSeeEquipmentInspection(ctx, tx, row.record, row.item)
     if (!visible) return null
     const criteria = await tx
       .select()
@@ -294,7 +290,7 @@ export async function EquipmentInspectionDrawer({
   const updateRecordPhotoAction = updateRecordPhoto.bind(null, id)
   const removeRecordPhotoAction = removeRecordPhoto.bind(null, id)
   const reorderRecordPhotosAction = reorderRecordPhotos.bind(null, id)
-  const activity = await recentActivityForEntity(ctx, 'equipment_inspection_record', id, 25)
+  const basePath = closeHref.split('?')[0]!
 
   return (
     // Checklist answers and details are saved on the device first and synced
@@ -598,7 +594,23 @@ export async function EquipmentInspectionDrawer({
             />
           </div>
 
-          <ActivityFeed entries={activity} timeZone={ctx.timezone} locale={ctx.locale} />
+          <InspectionPdfs
+            ctx={ctx}
+            recordId={id}
+            canEdit={canManage && !record.deletedAt && (item ? !item.deletedAt : record.isRental)}
+            basePath={basePath}
+            sp={sp}
+          />
+
+          <Section key={id} title={tGeneratedValue('Activity')} defaultOpen={false}>
+            <RecordActivity
+              ctx={ctx}
+              entityType="equipment_inspection_record"
+              entityId={id}
+              basePath={basePath}
+              searchParams={sp}
+            />
+          </Section>
         </div>
       </UrlDrawer>
     </OfflineRecordProvider>

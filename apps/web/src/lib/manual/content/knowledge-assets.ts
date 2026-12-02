@@ -1157,6 +1157,14 @@ From the dashboard, use **Inspect any unit** on **My equipment** to start this s
 
 Imported or inspection-level evidence appears under **Record photos**. Reopen the inspection before editing, removing, or reordering those photos. Photos added to a checklist item stay on that item and are also available to the submitted-inspection email flow.
 
+## Attach a certificate or other PDF
+
+1. Open the inspection and scroll to **PDF attachments**.
+2. If you have **Manage equipment** permission, tap **Attach PDF** and choose your file. You can do this on a submitted or closed inspection.
+3. Tap a file name to open it. To take a file off the inspection, tap **Remove PDF** and confirm.
+
+Tap **Activity** to see the record's history. The section starts collapsed.
+
 ## Reopen an inspection
 
 If you have permission to perform equipment inspections, open a submitted or closed inspection and tap **Reopen**. The inspection returns to **In progress**, clears its old submission and closure stamps, and recalculates its result when you submit it again.

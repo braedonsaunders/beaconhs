@@ -51,7 +51,8 @@ describe('equipment inspection atomicity contract', () => {
       'export function equipmentInspectionIsFinalized',
     )
     expect(visibleLock).toContain('lockEquipmentInspectionRecordForMutation(')
-    expect(visibleLock).toContain('canSeeRecord(ctx, tx,')
+    expect(visibleLock).toContain('canSeeEquipmentInspection(ctx, tx, record, item)')
+    expect(detail).toContain('canSeeEquipmentInspection(ctx, tx, row.record, row.item)')
     const finalized = functionSlice(
       library,
       'equipmentInspectionIsFinalized',
@@ -233,6 +234,9 @@ describe('equipment inspection atomicity contract', () => {
     expect(detail).toContain('eq(equipmentInspectionRecordCriteria.tenantId, ctx.tenantId)')
     expect(detail).toContain('equipmentInspectionRecordAttachments')
     expect(detail).toContain("eq(attachments.kind, 'image')")
+    expect(detail).toContain(
+      "<Section key={id} title={tGeneratedValue('Activity')} defaultOpen={false}>",
+    )
     expect(flow).toContain('eq(equipmentInspectionRecords.tenantId, ctx.tenantId)')
     expect(flow).toContain('criterion.photoAttachmentIds')
     expect(flow).toContain('equipmentInspectionRecordAttachments')

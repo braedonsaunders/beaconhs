@@ -3,14 +3,26 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/auth', () => ({
+  getRequestContext: async () => ctx,
   requireRequestContext: async () => ctx,
   requireExportContext: async () => ctx,
+}))
+vi.mock('@/i18n/generated.server', () => ({
+  getGeneratedValueTranslations: async () => (value: string) => value,
+}))
+const uploads = vi.hoisted(() => ({ finalizeUpload: vi.fn(), requestUpload: vi.fn() }))
+vi.mock('@/lib/uploads', () => uploads)
+vi.mock('@beaconhs/storage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@beaconhs/storage')>()),
+  presignGet: vi.fn(async () => 'https://files.example.com/certificate.pdf'),
 }))
 import { and, eq } from 'drizzle-orm'
 import { createClient, withTenant } from '@beaconhs/db'
 import {
   attachments,
   auditLog,
+  equipmentInspectionRecordAttachments,
+  equipmentInspectionRecords,
   equipmentItems,
   storageObjectDeletionOutbox,
   tenants,
@@ -19,6 +31,14 @@ import {
 import { newTenantObjectKey } from '@beaconhs/storage'
 import type { RequestContext } from '@beaconhs/tenant'
 import { setEquipmentPhoto } from './_actions'
+import { GET as openInspectionPdf } from './inspections/[id]/attachments/[linkId]/route'
+import {
+  finalizeInspectionPdfUpload,
+  removeInspectionPdf,
+  removeRecordPhoto,
+  reorderRecordPhotos,
+  requestInspectionPdfUpload,
+} from './inspections/_actions'
 
 const url = process.env.DATABASE_URL,
   adminUrl = process.env.SUPERADMIN_DATABASE_URL
@@ -33,7 +53,9 @@ const tenantId = randomUUID(),
   itemId = randomUUID(),
   photoId = randomUUID(),
   documentId = randomUUID(),
-  foreignPhotoId = randomUUID()
+  foreignPhotoId = randomUUID(),
+  recordId = randomUUID(),
+  recordPhotoId = randomUUID()
 const manager: RequestContext = {
   tenantId,
   userId,
@@ -59,6 +81,7 @@ const attachment = (id: string, tenant: string, kind: 'image' | 'document') => (
   contentType: kind === 'image' ? 'image/jpeg' : 'application/pdf',
   sizeBytes: 1024,
   filename: kind === 'image' ? 'unit.jpg' : 'manual.pdf',
+  uploadedBy: userId,
 })
 
 beforeAll(async () => {
@@ -76,15 +99,32 @@ beforeAll(async () => {
       attachment(documentId, tenantId, 'document'),
       attachment(foreignPhotoId, otherId, 'image'),
     ])
-  await manager.db((tx) =>
-    tx.insert(equipmentItems).values({
+  await manager.db(async (tx) => {
+    await tx.insert(equipmentItems).values({
       id: itemId,
       tenantId,
       name: 'Telehandler',
       assetTag: 'TH-1',
       qrToken: randomUUID(),
-    }),
-  )
+    })
+    await tx.insert(equipmentInspectionRecords).values({
+      id: recordId,
+      tenantId,
+      reference: 'EQI-PDF',
+      equipmentItemId: itemId,
+      status: 'submitted',
+      result: 'pass',
+      locked: true,
+      occurredAt: new Date('2026-03-12T14:00:00Z'),
+      submittedAt: new Date('2026-03-12T15:00:00Z'),
+    })
+    await tx.insert(equipmentInspectionRecordAttachments).values({
+      id: recordPhotoId,
+      tenantId,
+      recordId,
+      attachmentId: photoId,
+    })
+  })
 })
 
 afterAll(async () => {
@@ -92,6 +132,7 @@ afterAll(async () => {
   // fixtures never reached an object store, so drain only their intents.
   for (const tenant of [tenantId, otherId])
     await withTenant(app.db, tenant, async (tx) => {
+      await tx.delete(equipmentInspectionRecords)
       await tx.delete(equipmentItems)
       await tx.delete(attachments)
       await tx.delete(storageObjectDeletionOutbox)
@@ -141,4 +182,94 @@ it('requires the equipment manage permission', async () => {
   } finally {
     ctx = manager
   }
+})
+
+it('attaches PDF evidence to a submitted inspection and scopes reads, retries, and removal', async () => {
+  const input = { uploadId: randomUUID() }
+  const links = () =>
+    manager.db((tx) =>
+      tx
+        .select()
+        .from(equipmentInspectionRecordAttachments)
+        .where(eq(equipmentInspectionRecordAttachments.recordId, recordId)),
+    )
+  const open = (linkId: string) =>
+    openInspectionPdf(new Request('http://localhost'), {
+      params: Promise.resolve({ id: recordId, linkId }),
+    })
+
+  await expect(
+    requestInspectionPdfUpload({
+      kind: 'document',
+      contentType: 'text/plain',
+      filename: 'certificate.txt',
+      sizeBytes: 100,
+    }),
+  ).resolves.toMatchObject({ ok: false })
+  expect(uploads.requestUpload).not.toHaveBeenCalled()
+  uploads.finalizeUpload.mockResolvedValue({ ok: true, attachmentId: photoId })
+  expect(await finalizeInspectionPdfUpload(recordId, input)).toMatchObject({ ok: false })
+  uploads.finalizeUpload.mockResolvedValue({ ok: true, attachmentId: foreignPhotoId })
+  expect(await finalizeInspectionPdfUpload(recordId, input)).toMatchObject({ ok: false })
+
+  uploads.finalizeUpload.mockResolvedValue({ ok: true, attachmentId: documentId })
+  expect(await finalizeInspectionPdfUpload(recordId, input)).toMatchObject({ ok: true })
+  expect(await finalizeInspectionPdfUpload(recordId, input)).toMatchObject({ ok: true })
+  const pdfs = (await links()).filter((row) => row.attachmentId === documentId)
+  expect(pdfs).toHaveLength(1)
+  const linkId = pdfs[0]!.id
+  expect((await open(linkId)).status).toBe(307)
+  expect((await open(recordPhotoId)).status).toBe(404)
+
+  try {
+    ctx = { ...manager, permissions: new Set(['equipment.read.self']) }
+    expect((await open(linkId)).status).toBe(404)
+    ctx = { ...manager, permissions: new Set(['equipment.read.all']) }
+    expect((await open(linkId)).status).toBe(307)
+    await expect(finalizeInspectionPdfUpload(recordId, input)).rejects.toThrow()
+    await expect(removeInspectionPdf(recordId, linkId)).rejects.toThrow()
+    ctx = {
+      ...manager,
+      tenantId: otherId,
+      db: (run) => withTenant(app.db, otherId, run),
+    }
+    expect((await open(linkId)).status).toBe(404)
+  } finally {
+    ctx = manager
+  }
+
+  const [record] = await manager.db((tx) =>
+    tx.select().from(equipmentInspectionRecords).where(eq(equipmentInspectionRecords.id, recordId)),
+  )
+  expect(record).toMatchObject({
+    status: 'submitted',
+    result: 'pass',
+    locked: true,
+    occurredAt: new Date('2026-03-12T14:00:00Z'),
+    submittedAt: new Date('2026-03-12T15:00:00Z'),
+  })
+
+  // Allow the photo actions to run and check they still see only image links.
+  await manager.db((tx) =>
+    tx
+      .update(equipmentInspectionRecords)
+      .set({ status: 'in_progress', locked: false })
+      .where(eq(equipmentInspectionRecords.id, recordId)),
+  )
+  try {
+    ctx = { ...manager, permissions: new Set(['equipment.read.all', 'equipment.inspect']) }
+    expect(await reorderRecordPhotos(recordId, [recordPhotoId])).toMatchObject({ ok: true })
+    expect(await removeRecordPhoto(recordId, linkId)).toMatchObject({ ok: false })
+  } finally {
+    ctx = manager
+  }
+  await removeInspectionPdf(recordId, recordPhotoId)
+  await removeInspectionPdf(recordId, linkId)
+  expect((await open(linkId)).status).toBe(404)
+  expect((await links()).map((row) => row.id)).toEqual([recordPhotoId])
+  const actions = await manager.db((tx) =>
+    tx.select({ summary: auditLog.summary }).from(auditLog).where(eq(auditLog.entityId, recordId)),
+  )
+  expect(actions.filter((row) => row.summary === 'Attached PDF to inspection')).toHaveLength(1)
+  expect(actions.filter((row) => row.summary === 'Removed PDF from inspection')).toHaveLength(1)
 })

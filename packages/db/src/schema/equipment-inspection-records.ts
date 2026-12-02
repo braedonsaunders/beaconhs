@@ -203,9 +203,7 @@ export const equipmentInspectionRecords = pgTable(
   }),
 )
 
-// Photos attached to the inspection record as a whole (legacy
-// EQUIPMENTINSPECTIONSPHOTOS). Mirrors inspection_record_attachments so the
-// photo-uploader UI can be reused as-is.
+// Photos and PDF evidence attached to an individual inspection record.
 export const equipmentInspectionRecordAttachments = pgTable(
   'equipment_inspection_record_attachments',
   {

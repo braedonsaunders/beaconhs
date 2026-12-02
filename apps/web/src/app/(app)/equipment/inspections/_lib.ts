@@ -9,9 +9,11 @@ import type { RequestContext } from '@beaconhs/tenant'
 import { recordModuleFlowEvent } from '@beaconhs/events'
 import {
   correctiveActions,
+  attachments,
   equipmentInspectionCriteria,
   equipmentInspectionGroups,
   equipmentInspectionRecordCriteria,
+  equipmentInspectionRecordAttachments,
   equipmentInspectionRecords,
   equipmentInspectionSchedules,
   equipmentItems,
@@ -29,6 +31,35 @@ const ANSWERS = ['pass', 'fail', 'n_a'] as const
 const SEVERITIES = ['low', 'medium', 'high', 'critical'] as const
 
 export type EquipmentInspectionTx = Database
+
+export function canSeeEquipmentInspection(
+  ctx: RequestContext,
+  tx: EquipmentInspectionTx,
+  record: Pick<
+    typeof equipmentInspectionRecords.$inferSelect,
+    'inspectorTenantUserId' | 'submittedByTenantUserId' | 'siteOrgUnitId' | 'inspectorPersonId'
+  >,
+  item:
+    | Pick<typeof equipmentItems.$inferSelect, 'currentSiteOrgUnitId' | 'currentHolderPersonId'>
+    | null
+    | undefined,
+) {
+  return canSeeRecord(ctx, tx, {
+    prefix: 'equipment',
+    ownerIds: [record.inspectorTenantUserId, record.submittedByTenantUserId],
+    siteId: record.siteOrgUnitId ?? item?.currentSiteOrgUnitId,
+    personId: record.inspectorPersonId ?? item?.currentHolderPersonId,
+  })
+}
+
+export function equipmentInspectionPdfAttachmentJoin() {
+  return and(
+    eq(attachments.tenantId, equipmentInspectionRecordAttachments.tenantId),
+    eq(attachments.id, equipmentInspectionRecordAttachments.attachmentId),
+    eq(attachments.kind, 'document'),
+    eq(attachments.contentType, 'application/pdf'),
+  )
+}
 
 async function lockEquipmentInspectionRecordForMutation(
   tx: EquipmentInspectionTx,
@@ -79,12 +110,7 @@ export async function lockVisibleEquipmentInspection(
         .limit(1)
     : []
   if (!item && !record.isRental) return null
-  const visible = await canSeeRecord(ctx, tx, {
-    prefix: 'equipment',
-    ownerIds: [record.inspectorTenantUserId, record.submittedByTenantUserId],
-    siteId: record.siteOrgUnitId ?? item?.currentSiteOrgUnitId,
-    personId: record.inspectorPersonId ?? item?.currentHolderPersonId,
-  })
+  const visible = await canSeeEquipmentInspection(ctx, tx, record, item)
   return visible ? record : null
 }
 
