@@ -37,6 +37,7 @@ const base = {
 test('schedule snapshot carries one item per active attendee with the full class state', () => {
   const event = trainingClassScheduleChangedEvent('tenant-1', {
     ...base,
+    instructor: attendee({ personId: 'teacher', externalEmployeeId: 'E-100' }),
     attendees: [
       attendee({}),
       attendee({ personId: 'p2', status: 'attended', externalEmployeeId: null }),
@@ -54,6 +55,9 @@ test('schedule snapshot carries one item per active attendee with the full class
   assert.equal(first.classDayCount, 2)
   assert.equal(first.attendeeCount, 2)
   assert.equal(first.externalEmployeeId, 'E-1')
+  assert.equal(first['instructor.personId'], 'teacher')
+  assert.equal(first['instructor.externalEmployeeId'], 'E-100')
+  assert.equal(event.items[1]!['instructor.personId'], 'teacher')
   // An attendee without an employee id stays in the snapshot (destinations
   // skip + warn); the event itself never drops them silently.
   assert.equal(event.items[1]!.externalEmployeeId, null)
@@ -69,6 +73,20 @@ test('an empty roster still emits one class-only item so removals land', () => {
   assert.equal(event.items[0]!.status, 'cancelled')
   assert.equal(event.items[0]!.attendeeCount, 0)
   assert.equal(event.items[0]!.personId, null)
+  assert.equal(event.items[0]!['instructor.personId'], null)
+})
+
+test('an instructor on an empty roster is carried as a class fact', () => {
+  const event = trainingClassScheduleChangedEvent('tenant-1', {
+    ...base,
+    attendees: [],
+    instructor: attendee({ personId: 'teacher', externalEmployeeId: null }),
+  })
+  assert.equal(event.items.length, 1)
+  assert.equal(event.items[0]!.personId, null)
+  assert.equal(event.items[0]!.attendeeCount, 0)
+  assert.equal(event.items[0]!['instructor.personId'], 'teacher')
+  assert.equal(event.items[0]!['instructor.externalEmployeeId'], null)
 })
 
 test('the trigger is registered for the builder with a sample item', () => {

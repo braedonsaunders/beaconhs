@@ -6,11 +6,12 @@
 // (recordCoalescibleDomainEvent) inside their mutation transaction.
 
 import { and, asc, eq, inArray } from 'drizzle-orm'
-import type { Database } from '@beaconhs/db'
+import { activePeopleWhere, type Database } from '@beaconhs/db'
 import {
   departments,
   people,
   tenantNotificationPolicy,
+  tenantUsers,
   trainingClassAttendees,
   trainingClasses,
   trainingCourses,
@@ -41,8 +42,7 @@ export async function trainingClassTimeZoneFor(tx: Database, tenantId: string): 
  * Build the snapshot event for a class that still exists in `tx`. Returns
  * null when the class (or its course) is gone. For a deleted class, call
  * this BEFORE the delete inside the same transaction with status 'deleted'
- * and record the returned event after the delete succeeds. The instructor
- * is never an attendee item.
+ * and record the returned event after the delete succeeds.
  */
 export async function loadTrainingClassScheduleEvent(
   tx: Database,
@@ -92,6 +92,34 @@ export async function loadTrainingClassScheduleEvent(
     )
     .orderBy(asc(people.lastName), asc(people.firstName), asc(trainingClassAttendees.id))
 
+  const [instructor] = cls.instructorTenantUserId
+    ? await tx
+        .select({
+          personId: people.id,
+          externalEmployeeId: people.externalEmployeeId,
+          firstName: people.firstName,
+          lastName: people.lastName,
+          departmentName: departments.name,
+        })
+        .from(tenantUsers)
+        .innerJoin(
+          people,
+          and(eq(people.tenantId, tenantUsers.tenantId), eq(people.userId, tenantUsers.userId)),
+        )
+        .leftJoin(
+          departments,
+          and(eq(departments.tenantId, people.tenantId), eq(departments.id, people.departmentId)),
+        )
+        .where(
+          and(
+            eq(tenantUsers.tenantId, tenantId),
+            eq(tenantUsers.id, cls.instructorTenantUserId),
+            activePeopleWhere(),
+          ),
+        )
+        .limit(1)
+    : []
+
   return trainingClassScheduleChangedEvent(tenantId, {
     classId,
     status,
@@ -103,6 +131,7 @@ export async function loadTrainingClassScheduleEvent(
     hoursPerDay: credit.hoursPerDay,
     lengthDays: credit.lengthDays,
     timeZone,
+    instructor,
     attendees: roster,
   })
 }

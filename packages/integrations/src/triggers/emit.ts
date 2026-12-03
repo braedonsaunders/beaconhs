@@ -36,12 +36,15 @@ function link(path: string): string {
 
 // --- training --------------------------------------------------------------
 
-export interface TrainingAttendeeFact {
+interface TrainingPersonFact {
   personId: string
   externalEmployeeId: string | null
   firstName: string
   lastName: string
   departmentName: string | null
+}
+
+export interface TrainingAttendeeFact extends TrainingPersonFact {
   attended: boolean
   hours: number
 }
@@ -99,19 +102,14 @@ export function trainingClassCompletedEvent(
 
 export type TrainingClassScheduleStatus = 'scheduled' | 'cancelled' | 'deleted'
 
-export interface TrainingClassScheduleAttendeeFact {
-  personId: string
-  externalEmployeeId: string | null
-  firstName: string
-  lastName: string
-  departmentName: string | null
+export interface TrainingClassScheduleAttendeeFact extends TrainingPersonFact {
   status: string
 }
 
 /**
  * The full desired-state schedule snapshot for one class: every active
- * attendee (registered/attended — the instructor is never an item) repeated
- * with the class facts, so a destination can replace its copy wholesale.
+ * attendee (registered/attended) repeated with the class facts, including
+ * the separately identified instructor, so a destination can replace its copy.
  * An empty roster still emits one class-only item (person fields empty,
  * attendeeCount 0) so cancelled/deleted/emptied classes reach destinations
  * and can be removed there. `classDays` are the tenant-timezone weekday
@@ -131,6 +129,7 @@ export function trainingClassScheduleChangedEvent(
     hoursPerDay: number
     lengthDays: number
     timeZone: string
+    instructor?: TrainingPersonFact | null
     attendees: TrainingClassScheduleAttendeeFact[]
   },
 ): IntegrationEvent {
@@ -149,6 +148,12 @@ export function trainingClassScheduleChangedEvent(
     lengthDays: e.lengthDays,
     timeZone: e.timeZone,
     attendeeCount: active.length,
+    'instructor.personId': e.instructor?.personId ?? null,
+    'instructor.externalEmployeeId': e.instructor?.externalEmployeeId ?? null,
+    'instructor.fullName': e.instructor
+      ? `${e.instructor.firstName} ${e.instructor.lastName}`.trim()
+      : null,
+    'instructor.departmentName': e.instructor?.departmentName ?? null,
     url: link(`/training/classes/${e.classId}`),
   }
   const items: Item[] =

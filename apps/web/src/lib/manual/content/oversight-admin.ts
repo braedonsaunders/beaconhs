@@ -1087,7 +1087,7 @@ Open an outbound automation under **Admin → Integrations**. **Delivery history
 
 ## Send training class schedules to another system
 
-The **Training class schedule changed** trigger sends the full schedule of a class — course, class days, hours per day, and every active attendee with their employee ID and department — whenever the class is created or its roster, dates, days, hours, or course change. Cancelling or deleting a class sends that status so the other system can remove it. The instructor is never included as an attendee. Edits settle for a few seconds first, so a burst of changes sends one update with the latest state.
+The **Training class schedule changed** trigger sends the full schedule when a class is created or its roster, dates, days, hours, course, or instructor changes. Each item has the class details and the linked instructor's employee ID and department, along with one active attendee's details. An empty roster still sends the class and instructor details. The destination decides whether to book the instructor. Cancelling or deleting a class sends that status so the destination can remove the bookings. Edits settle for a few seconds before BeaconHS sends one update with the latest state.
 
 1. Open **Admin → Integrations** and add an outbound automation.
 2. Choose the **Training class schedule changed** trigger.

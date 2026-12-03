@@ -227,7 +227,14 @@ function trainingClassSpec(reminderEmailProblem: string | null) {
       // outbound automations (coalesced, so autosave bursts send once).
       if (
         changes.some((change) =>
-          ['schedule', 'courseId', 'lengthDays', 'hoursPerDay', 'title'].includes(change.op),
+          [
+            'schedule',
+            'courseId',
+            'lengthDays',
+            'hoursPerDay',
+            'title',
+            'instructorTenantUserId',
+          ].includes(change.op),
         )
       ) {
         await syncTrainingClassSchedule(tx, ctx.tenantId, row.id, 'scheduled')

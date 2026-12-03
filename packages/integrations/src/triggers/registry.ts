@@ -20,7 +20,7 @@ export const TRIGGERS: TriggerDef[] = [
     key: 'training.class.schedule_changed',
     label: 'Training class schedule changed',
     description:
-      'A class was scheduled or its roster, dates, days, hours or course changed — one item per active attendee, carrying the full desired schedule so the destination can replace its copy. Cancelled and deleted classes fire with that status so the destination can remove them.',
+      'Sends the class schedule, active roster, and linked instructor when the class or its booking details change. The instructor is a separate class field. Cancelled and deleted classes send their status so the destination can remove the bookings.',
     module: 'training',
     iconKey: 'graduation-cap',
     subjectLabel: 'training class',
@@ -45,6 +45,10 @@ export const TRIGGERS: TriggerDef[] = [
       f('lengthDays', 'Length (days)', 'number', 2),
       f('timeZone', 'Time zone', 'string', 'America/Toronto'),
       f('attendeeCount', 'Active attendee count', 'number', 1),
+      f('instructor.personId', 'Instructor person id', 'string'),
+      f('instructor.externalEmployeeId', 'Instructor external employee id', 'string', 'E-2011'),
+      f('instructor.fullName', 'Instructor full name', 'string', 'Pat Chen'),
+      f('instructor.departmentName', 'Instructor department', 'string', 'Training'),
       f(
         'personId',
         'Person id',
