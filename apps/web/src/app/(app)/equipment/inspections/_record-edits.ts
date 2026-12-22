@@ -47,7 +47,6 @@ import {
   markEquipmentInspectionInProgressIfDraft,
   parseEqAnswer,
   parseEqSeverity,
-  syncInspectionHoursInTx,
 } from './_lib'
 
 type RecordRow = typeof equipmentInspectionRecords.$inferSelect
@@ -76,8 +75,6 @@ type EquipmentInspectionEdits = {
   criteria: Map<string, CriterionRow>
   /** Audit entries for applied writes, in write order. */
   audits: AuditEntry[]
-  /** The hour-meter reading or the performed date changed. */
-  meterChanged: boolean
 }
 
 function wireText(wire: unknown, label: string): string {
@@ -140,7 +137,6 @@ function recordFieldOp(
             before: { occurredAt: record.occurredAt },
             after: { occurredAt },
           })
-          edits.meterChanged = true
         },
       })
     case 'siteOrgUnitId': {
@@ -183,7 +179,6 @@ function recordFieldOp(
             before: { hours: record.hours },
             after: { hours },
           })
-          edits.meterChanged = true
         },
       })
     case 'notes':
@@ -381,7 +376,7 @@ export const equipmentInspectionRecordSaver = defineRecordSaver<EquipmentInspect
       if (equipmentInspectionIsFinalized(record)) {
         throw recordLocked(EQUIPMENT_INSPECTION_FINALIZED_MESSAGE)
       }
-      return { record, criteria: new Map(), audits: [], meterChanged: false }
+      return { record, criteria: new Map(), audits: [] }
     },
     async resolve(tx, ctx, edits, op) {
       const criterionField = parseCriterionFieldId(op, EQUIPMENT_CRITERION_FIELDS)
@@ -399,8 +394,8 @@ export const equipmentInspectionRecordSaver = defineRecordSaver<EquipmentInspect
           ...audit,
         })
       }
-      // A newer reading (or its date) moves the unit's hour meter.
-      if (edits.meterChanged) await syncInspectionHoursInTx(tx, ctx, record)
+      // The unit's hour meter moves only on submit: draft autosaves carry
+      // half-typed readings (1 → 178 → 1781) that must never reach the unit.
       if (await markEquipmentInspectionInProgressIfDraft(tx, ctx, record)) {
         record.status = 'in_progress'
       }

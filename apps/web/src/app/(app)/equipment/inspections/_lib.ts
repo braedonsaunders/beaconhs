@@ -557,7 +557,7 @@ export async function finaliseEquipmentInspection(
   })
 }
 /** Backdated checks retain their own reading without replacing a newer meter. */
-export async function syncInspectionHoursInTx(
+async function syncInspectionHoursInTx(
   tx: EquipmentInspectionTx,
   ctx: RequestContext,
   record: typeof equipmentInspectionRecords.$inferSelect,

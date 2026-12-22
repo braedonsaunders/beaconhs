@@ -189,7 +189,7 @@ describe('equipment inspection atomicity contract', () => {
     const afterWrites = sliceBetween(recordEdits, 'async afterWrites(', 'revalidate:')
     expect(afterWrites).toContain('recordAuditInTransaction(tx, ctx,')
     expect(afterWrites).toContain("entityType: 'equipment_inspection_record'")
-    expect(afterWrites).toContain('syncInspectionHoursInTx(tx, ctx, record)')
+    expect(afterWrites).not.toContain('syncInspectionHoursInTx')
     expect(afterWrites).toContain('markEquipmentInspectionInProgressIfDraft(tx, ctx, record)')
   })
 

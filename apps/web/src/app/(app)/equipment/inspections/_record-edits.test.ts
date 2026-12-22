@@ -6,7 +6,6 @@ const mocks = vi.hoisted(() => ({
   lockRecord: vi.fn(),
   lockCriterion: vi.fn(),
   markInProgress: vi.fn(async () => false),
-  syncHours: vi.fn(async () => undefined),
 }))
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 vi.mock('@/lib/audit', () => ({ recordAuditInTransaction: mocks.recordAuditInTransaction }))
@@ -15,7 +14,6 @@ vi.mock('./_lib', async (importOriginal) => ({
   lockVisibleEquipmentInspection: mocks.lockRecord,
   lockEquipmentInspectionCriterionForMutation: mocks.lockCriterion,
   markEquipmentInspectionInProgressIfDraft: mocks.markInProgress,
-  syncInspectionHoursInTx: mocks.syncHours,
 }))
 
 import type { Database } from '@beaconhs/db'
@@ -129,7 +127,6 @@ describe('equipment inspection record saver', () => {
       }),
     )
     expect(mocks.markInProgress).toHaveBeenCalledTimes(1)
-    expect(mocks.syncHours).not.toHaveBeenCalled()
     expect(mocks.revalidatePath).toHaveBeenCalledWith(`/equipment/${ITEM_ID}`)
   })
 
@@ -175,7 +172,7 @@ describe('equipment inspection record saver', () => {
     })
   })
 
-  it('stores the hour reading to one decimal and moves the unit meter once', async () => {
+  it('stores the hour reading to one decimal without moving the unit meter before submit', async () => {
     const row = record()
     const { ctx, writes } = harness(row, null)
     const result = await equipmentInspectionRecordSaver(ctx, RECORD_ID, [
@@ -189,8 +186,6 @@ describe('equipment inspection record saver', () => {
       ],
     })
     expect(writes).toEqual([{ hours: '1250.0' }, { occurredAt: new Date('2026-10-14T11:15:00Z') }])
-    expect(mocks.syncHours).toHaveBeenCalledTimes(1)
-    expect(mocks.syncHours).toHaveBeenCalledWith(expect.anything(), ctx, row)
     expect(row).toMatchObject({ hours: '1250.0', occurredAt: new Date('2026-10-14T11:15:00Z') })
   })
 

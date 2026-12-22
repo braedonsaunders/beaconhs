@@ -1135,7 +1135,7 @@ Walking a site instead of checking a unit? Those live separately — see [Site i
 5. Search the **Inspection** list and select the check you need. Search covers the full eligible list, including checks beyond the first page. If more results exist, narrow your search. Then tap **Start inspection**. If starting fails, the panel keeps your entries and shows an error so you can retry.
 
 Starting from a unit's own page is quicker still: on the **Inspections** tab, tap **Start** on the schedule row you need. The check is already known, so nothing is asked twice and the inspection opens over the unit's page.
-6. Check **Performed**, **Location**, and **Hours / meter reading**. The reading updates the unit's real hour meter; a backdated inspection does not replace a newer reading. Go through each required item and tap **Pass**, **Fail**, or **N/A**. **N/A** is available only when the inspection type allows it. An item marked **Optional** may be left blank.
+6. Check **Performed**, **Location**, and **Hours / meter reading**. When you submit, the reading updates the unit's real hour meter; a backdated inspection does not replace a newer reading. Go through each required item and tap **Pass**, **Fail**, or **N/A**. **N/A** is available only when the inspection type allows it. An item marked **Optional** may be left blank.
 7. Your answers save as you go, to this device first, so you can keep going with no signal. The badge at the top shows **Saved on device**, **Offline · saved on device**, or **Synced**. You can stop and come back later; the inspection stays **In progress**.
 
 ## Record a failed item
