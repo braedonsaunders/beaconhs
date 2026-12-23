@@ -10,9 +10,11 @@ import {
   attachments,
 } from '@beaconhs/db/schema'
 import { attachmentUrl } from '@/lib/attachment-url'
-import { requireModuleManage } from '@/lib/module-admin/guard'
+import { requireRequestContext } from '@/lib/auth'
+import { canManageModule } from '@/lib/module-admin/guard'
 import { isUuid, parsePrefixedListParams, pickString } from '@/lib/list-params'
 import { courseCredentialOutputIds, enabledCredentialOutputs } from '@/lib/credential-designs'
+import { CourseOverview } from './_course-overview'
 import { CourseWorkspace } from './_workspace'
 import { loadCoursePresentation } from './_lib/presentation'
 
@@ -39,6 +41,9 @@ export default async function CoursePage({
   // Guard non-UUID segments (e.g. a stale /courses/new link) — the id column is
   // a uuid, so a bad value would throw at the DB instead of a clean 404.
   if (!isUuid(id)) notFound()
+  const ctx = await requireRequestContext()
+  // This page is the course builder. Everyone else gets the read-only course.
+  if (!canManageModule(ctx, 'training')) return <CourseOverview ctx={ctx} courseId={id} />
   const sp = await searchParams
   const recordParams = parsePrefixedListParams(sp, 'record', {
     sort: 'recent',
@@ -78,7 +83,6 @@ export default async function CoursePage({
     requestedFileType === 'video'
       ? requestedFileType
       : undefined
-  const ctx = await requireModuleManage('training')
 
   const data = await ctx.db(async (tx) => {
     // The module/lesson tree, library content, quiz + assessment metadata, and

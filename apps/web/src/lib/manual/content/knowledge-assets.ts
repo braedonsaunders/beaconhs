@@ -85,6 +85,14 @@ A print run from the certificates list can contain up to 50 records. Revoked, in
 
 To filter first, then print, open **Reports → Training — Wallet cards**. Add people, groups, courses, or coverage filters, click **Apply and run**, then **PDF**. That path prints CR80 card fronts (up to 200) from the matching latest certificates.
 
+## Look up a course
+
+1. Open **Training**, then tap the **Courses** tab.
+2. Tap a course name to see its delivery type, validity, duration, description, and list of lessons.
+3. If you can take the course yourself, tap **Start**, **Continue**, or **Review** at the top. Otherwise the page tells you how the training is arranged.
+
+If you manage courses, the same page opens the course builder instead.
+
 ## See your classes
 
 1. Open **Training**, then tap the **Classes** tab.

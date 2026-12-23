@@ -73,6 +73,8 @@ import {
   updateCourseSettings,
   updateModule,
 } from './studio/_actions'
+import { LESSON_KIND_META } from './_lib/lesson-kind'
+import type { TrainingLessonKind as LessonKind } from '@/lib/training-mutation-validation'
 import { DELIVERY_OPTIONS, deliveryMeta } from '../../_lib/delivery'
 import { startTrainingRecord } from '../../records/_actions'
 import { startClass } from '../../classes/_actions'
@@ -83,8 +85,6 @@ import { FilterChips } from '@/components/filter-bar'
 import { Pagination } from '@/components/pagination'
 import { TableToolbar } from '@/components/table-toolbar'
 
-export type LessonKind =
-  'rich' | 'video' | 'file' | 'embed' | 'quiz' | 'session' | 'slides' | 'practical'
 export type CompletionRule = 'view' | 'pass' | 'acknowledge' | 'min_time' | 'evaluator'
 
 export type LessonLite = {
@@ -198,17 +198,6 @@ const ELEMENTS: { kind: LessonKind; label: string; desc: string; icon: React.Rea
     icon: <Link2 size={15} />,
   },
 ]
-
-const KIND_META: Record<LessonKind, { label: string; icon: React.ReactNode }> = {
-  rich: { label: 'Text', icon: <Type size={13} /> },
-  slides: { label: 'Slideshow', icon: <Presentation size={13} /> },
-  video: { label: 'Video', icon: <Video size={13} /> },
-  file: { label: 'File', icon: <Paperclip size={13} /> },
-  embed: { label: 'Embed', icon: <Link2 size={13} /> },
-  quiz: { label: 'Quiz', icon: <ClipboardCheck size={13} /> },
-  session: { label: 'In-person', icon: <GraduationCap size={13} /> },
-  practical: { label: 'Practical', icon: <UserCheck size={13} /> },
-}
 
 type RailTab = 'overview' | 'build' | 'records' | 'classes' | 'files'
 
@@ -1876,7 +1865,7 @@ function ModuleCard({
 function LessonCard({ lesson, onOpen }: { lesson: LessonLite; onOpen: () => void }) {
   const tGenerated = useGeneratedTranslations()
   const controls = useDragControls()
-  const meta = KIND_META[lesson.kind]
+  const meta = LESSON_KIND_META[lesson.kind]
   const summary =
     lesson.kind === 'slides'
       ? (lesson.sourceFilename ?? 'PowerPoint presentation')
