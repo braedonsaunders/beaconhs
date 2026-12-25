@@ -408,6 +408,9 @@ export function getBrowser(): Promise<Browser> {
     const launch = puppeteer.launch({
       executablePath: resolveExecutablePath(),
       timeout: BROWSER_LAUNCH_TIMEOUT_MS,
+      // The worker finishes its jobs after SIGTERM and then exits, which ends the
+      // browser. Closing it on the signal itself would fail the PDFs in progress.
+      handleSIGTERM: false,
       args: [
         '--no-sandbox',
         '--disable-setuid-sandbox',
