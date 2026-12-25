@@ -64,6 +64,18 @@ describe('AppKit report PDF document', () => {
     RENDER_TEST_TIMEOUT_MS,
   )
   it(
+    'keeps the browser when the worker is told to stop, so PDFs in progress finish',
+    async () => {
+      const browser = await getBrowser()
+      // Call what the browser library registered, without ending the test process.
+      for (const listener of process.listeners('SIGTERM'))
+        if (listener.name === 'SIGTERM') listener('SIGTERM')
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      expect(browser.connected).toBe(true)
+    },
+    RENDER_TEST_TIMEOUT_MS,
+  )
+  it(
     'prints page counters and a zoned timestamp on a tightly packed multi-page report',
     async () => {
       const browser = await getBrowser()

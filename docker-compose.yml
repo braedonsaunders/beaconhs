@@ -84,7 +84,7 @@ services:
       - 'host.docker.internal:host-gateway'
     volumes:
       # BeaconHS theme via the sanctioned branding.js hook (navy header etc.).
-      - ./deploy/collabora-branding.js:/usr/share/coolwsd/browser/dist/branding.js:ro
+      - ./deploy/k8s/app/collabora-branding.js:/usr/share/coolwsd/browser/dist/branding.js:ro
     restart: unless-stopped
 
 volumes:

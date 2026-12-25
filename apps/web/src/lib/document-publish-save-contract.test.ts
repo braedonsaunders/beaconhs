@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 const embed = readFileSync(new URL('../components/collabora-embed.tsx', import.meta.url), 'utf8')
 const branding = readFileSync(
-  new URL('../../../../deploy/collabora-branding.js', import.meta.url),
+  new URL('../../../../deploy/k8s/app/collabora-branding.js', import.meta.url),
   'utf8',
 )
 const pane = readFileSync(

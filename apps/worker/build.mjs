@@ -5,10 +5,18 @@
 // dev). Plain node can't load .ts, so we must BUNDLE them here (esbuild
 // compiles the TS and inlines it). Real npm dependencies stay external and are
 // resolved from node_modules at runtime (provided by `pnpm deploy --prod`).
+import { cp } from 'node:fs/promises'
 import { build } from 'esbuild'
 
 await build({
-  entryPoints: ['src/index.ts', 'src/scheduler.ts', 'src/health.ts', 'src/storage-init.ts'],
+  entryPoints: {
+    index: 'src/index.ts',
+    scheduler: 'src/scheduler.ts',
+    health: 'src/health.ts',
+    'storage-init': 'src/storage-init.ts',
+    // The image migrates the database before a release (deploy/k8s/migrate).
+    'db/migrate': '../../packages/db/src/migrate.ts',
+  },
   outdir: 'dist',
   bundle: true,
   platform: 'node',
@@ -30,3 +38,6 @@ await build({
     },
   ],
 })
+
+// migrate.ts reads ../drizzle next to its own folder.
+await cp('../../packages/db/drizzle', 'dist/drizzle', { recursive: true })

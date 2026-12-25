@@ -1,0 +1,7 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [web.yaml, worker.yaml, collabora.yaml]
+components: [../images]
+configMapGenerator:
+  - {name: beaconhs-release, literals: [APP_VERSION=unreleased]}  # set by the release workflow
+  - {name: collabora-branding, files: [branding.js=collabora-branding.js]}

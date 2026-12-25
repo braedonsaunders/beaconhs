@@ -331,6 +331,12 @@ unrelated jobs or broadly resend a report to work around a partial delivery.
 
 ## Deployment and rollback
 
+CI has two ways to deliver a tested commit from the same image. The `release` job
+publishes a versioned artifact that the Kubernetes cluster pulls by itself; see
+[BeaconHS on Kubernetes](../deploy/k8s/README.md). The `deploy` job updates Dokploy
+and is described below. It runs only while the repository Actions variable
+`ENABLE_DOKPLOY_DEPLOY` is `true`. Never let both serve the same database.
+
 1. Back up and verify the schema/data before a destructive migration or private
    ETL refresh.
 2. Run all local gates under the pinned Node/pnpm versions:

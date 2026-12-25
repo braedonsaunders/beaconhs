@@ -55,6 +55,9 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
 # Workspace bundling leaves npm imports external. Verify the library selected
 # by the packaged worker, not just the version tested inside the workspace.
 RUN node scripts/ci/verify-worker-report-runtime.mjs /prod/worker
+# The packaged migration must load with only what the image has. Without a
+# database it stops at its own settings check, after reading every migration.
+RUN node /prod/worker/dist/db/migrate.js 2>&1 | grep -q 'MIGRATION_DATABASE_URL is required'
 
 # --- Runtime ---
 FROM base AS runner
