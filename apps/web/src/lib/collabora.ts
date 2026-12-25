@@ -390,7 +390,7 @@ const UI_DEFAULTS = [
  * Full iframe form-POST URL for editing one attachment: the discovery urlsrc
  * plus our WOPISrc and UI defaults. Collabora tolerates trailing placeholder
  * tokens in urlsrc (<ui=UI_LLCC&>…); strip them before appending. Colors live
- * in the mounted branding.js (deploy/collabora-branding.js); the embed adds
+ * in the mounted branding.js (deploy/k8s/app/collabora-branding.js); the embed adds
  * the theme (bhsTheme, enforced by branding.js) client-side to match the app.
  * NEVER pass Collabora's own darkTheme param — the mere presence of the param
  * (even darkTheme=false) makes COOL default to dark AND clobbers ui_defaults.

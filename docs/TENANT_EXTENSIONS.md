@@ -61,7 +61,8 @@ paths and are loaded by the next web rollout. Existing Swarm configs are
 retained for rollback; active configs must not be pruned.
 
 An operator can also supply `TENANT_PLUGIN_INSTALLATIONS` and read-only mounts
-outside this workflow, using the same contract and explicit tenant binding.
+outside this workflow, using the same contract and explicit tenant binding. The
+Kubernetes release works this way; see [its README](../deploy/k8s/README.md).
 
 ## Proxy reachability checks
 

@@ -1,0 +1,38 @@
+# PDFs, mail, notifications, reports, syncs and the scheduled jobs. The Redis queue gives each job to one copy.
+# On an update a copy takes no new jobs and finishes the ones it has. If it is cut off, the other copy repeats them.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: worker, labels: {app: worker}}
+spec:
+  replicas: 2
+  strategy: {rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  minReadySeconds: 10
+  selector: {matchLabels: {app: worker}}
+  template:
+    metadata: {labels: {app: worker}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      shareProcessNamespace: true  # cleans up what Chrome and LibreOffice leave behind
+      terminationGracePeriodSeconds: 1800  # a sync that is cut off blocks its connection for 6 hours
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      # Over physical machines first, then over nodes.
+      topologySpreadConstraints:
+        - {maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: ScheduleAnyway, labelSelector: {matchLabels: {app: worker}}}
+        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: {matchLabels: {app: worker}}}
+      containers:
+        - name: worker
+          image: beaconhs
+          command: [node, apps/worker/dist/index.js]
+          envFrom: [{configMapRef: {name: beaconhs}}, {configMapRef: {name: beaconhs-release}}, {secretRef: {name: beaconhs}}]
+          env: [{name: INTERNAL_WEB_URL, value: "http://web"}]
+          # Checks both database logins and Redis once, before an old copy leaves. No liveness probe on them: the
+          # worker reconnects by itself, and a restart would cut off its jobs.
+          startupProbe: {exec: {command: [node, apps/worker/dist/health.js]}, periodSeconds: 5, timeoutSeconds: 10, failureThreshold: 30}
+          resources: {requests: {cpu: 250m, memory: 768Mi}, limits: {memory: 4Gi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: worker}
+spec: {maxUnavailable: 1, selector: {matchLabels: {app: worker}}}

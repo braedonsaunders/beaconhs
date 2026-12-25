@@ -1,0 +1,62 @@
+# Pages, API and uploads. Any copy can answer any request. The migrate Job has already run.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web, labels: {app: web}}
+spec:
+  replicas: 3
+  strategy: {rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  minReadySeconds: 5
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      shareProcessNamespace: true  # cleans up what LibreOffice leaves behind
+      terminationGracePeriodSeconds: 620  # saving a large presentation may take 10 minutes
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      # Over physical machines first, then over nodes.
+      topologySpreadConstraints:
+        - {maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: ScheduleAnyway, labelSelector: {matchLabels: {app: web}}}
+        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: {matchLabels: {app: web}}}
+      containers:
+        - name: web
+          image: beaconhs
+          command: [node, apps/web/server.js]
+          envFrom: [{configMapRef: {name: beaconhs}}, {configMapRef: {name: beaconhs-release}}, {secretRef: {name: beaconhs}}]
+          env:
+            - {name: HOSTNAME, value: 0.0.0.0}  # Next listens on this; Kubernetes would set the pod's name
+            - {name: PORT, value: "3000"}
+            - {name: APP_URL, valueFrom: {configMapKeyRef: {name: beaconhs, key: APP_URL}}}
+            - {name: BETTER_AUTH_URL, value: $(APP_URL)}
+          ports: [{name: http, containerPort: 3000}]
+          lifecycle: {preStop: {sleep: {seconds: 10}}}
+          # A new copy proves its login key, both database logins and Redis once, before an old copy leaves. After that
+          # only the process itself is asked: a short database outage must not take every copy away at once.
+          startupProbe: {httpGet: {path: /api/health/ready, port: http}, periodSeconds: 2, timeoutSeconds: 5, failureThreshold: 90}
+          readinessProbe: {httpGet: {path: /api/app-version, port: http}, periodSeconds: 5, timeoutSeconds: 5, failureThreshold: 2}
+          livenessProbe: {tcpSocket: {port: http}, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 5}
+          # Saving a presentation holds the whole file in memory, up to 1 GiB.
+          resources: {requests: {cpu: 250m, memory: 768Mi}, limits: {memory: 4Gi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: tenant-plugins, mountPath: /opt/beaconhs-tenant-plugins, readOnly: true}]
+      volumes: [{name: tenant-plugins, secret: {secretName: beaconhs-tenant-plugins, optional: true}}]
+---
+# A browser stays with one copy. During an update the copies have different builds, and a page needs the scripts
+# of its own build.
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  annotations:
+    traefik.ingress.kubernetes.io/service.sticky.cookie: "true"
+    traefik.ingress.kubernetes.io/service.sticky.cookie.name: beaconhs-copy
+    traefik.ingress.kubernetes.io/service.sticky.cookie.httponly: "true"
+    traefik.ingress.kubernetes.io/service.sticky.cookie.secure: "true"
+    traefik.ingress.kubernetes.io/service.sticky.cookie.samesite: lax
+spec: {selector: {app: web}, ports: [{name: http, port: 80, targetPort: http}]}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: web}
+spec: {maxUnavailable: 1, selector: {matchLabels: {app: web}}}

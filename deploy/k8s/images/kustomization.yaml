@@ -1,0 +1,6 @@
+# The only place the app version is set. The release workflow writes the tag and the digest.
+# Collabora has its own version, pinned in app/collabora.yaml: most releases leave it running.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+images:
+  - {name: beaconhs, newName: ghcr.io/braedonsaunders/beaconhs, newTag: latest}

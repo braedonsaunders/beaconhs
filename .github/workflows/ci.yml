@@ -98,7 +98,7 @@ jobs:
       - run: pnpm build
 
   deploy-dev:
-    name: Deploy tested commit to dev
+    name: Release tested commit
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     needs: ci
     permissions:

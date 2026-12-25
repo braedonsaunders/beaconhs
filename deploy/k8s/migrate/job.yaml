@@ -1,0 +1,43 @@
+# Runs before the app of the same release: database, then storage rules, then the job schedule. Each step can be
+# repeated safely. If one fails, the app is left as it was.
+# So a migration must also work with the previous release: add first, remove in a later release.
+apiVersion: batch/v1
+kind: Job
+metadata: {name: beaconhs-migrate, labels: {app: migrate}}
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 1200
+  template:
+    metadata: {labels: {app: migrate}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      initContainers:
+        - name: database
+          image: beaconhs
+          command: [node, apps/worker/dist/db/migrate.js]
+          # The only place that gets the migration login.
+          envFrom: [{secretRef: {name: beaconhs-migrate}}]
+          env:
+            - {name: DATABASE_URL, valueFrom: {secretKeyRef: {name: beaconhs, key: DATABASE_URL}}}
+            - {name: SUPERADMIN_DATABASE_URL, valueFrom: {secretKeyRef: {name: beaconhs, key: SUPERADMIN_DATABASE_URL}}}
+            - {name: DATABASE_OWNER_ROLE, value: beaconhs_owner}
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+        # Keeps the bucket private, sets when unfinished uploads expire, and proves that nobody can read it anonymously.
+        - name: storage
+          image: beaconhs
+          command: [node, apps/worker/dist/storage-init.js]
+          envFrom: [{configMapRef: {name: beaconhs}}, {secretRef: {name: beaconhs}}]
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+      containers:
+        # Writes the repeating jobs to Redis and exits. The queue hands each occurrence to one worker.
+        - name: schedule
+          image: beaconhs
+          command: [node, apps/worker/dist/scheduler.js]
+          envFrom: [{configMapRef: {name: beaconhs}}, {secretRef: {name: beaconhs}}]
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}

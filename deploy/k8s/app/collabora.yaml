@@ -1,0 +1,45 @@
+# The Word and PowerPoint editor. Everyone in a document must be in the same process, so one copy, and the old one
+# leaves before the new one starts. App releases don't restart it; a change in this file or the branding does.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: collabora, labels: {app: collabora}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: collabora}}
+  template:
+    metadata: {labels: {app: collabora}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 120  # it saves the open documents first
+      securityContext: {runAsNonRoot: true, runAsUser: 1001, runAsGroup: 1001, seccompProfile: {type: RuntimeDefault}}
+      # Leave a dead machine after half a minute instead of five.
+      tolerations:
+        - {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+        - {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+      containers:
+        - name: collabora
+          image: collabora/code:26.04.2.1.1@sha256:df33af88c59e26b7335ea98d91e65f1edf13f33369ce6115941b8d59d3409cb5
+          env:
+            - {name: APP_URL, valueFrom: {configMapKeyRef: {name: beaconhs, key: APP_URL}}}
+            - {name: aliasgroup1, value: $(APP_URL)}
+            # TLS ends at the ingress. The size limit matches MAX_PPTX_FILE_BYTES (1 GiB).
+            - name: extra_params
+              value: >-
+                --o:ssl.enable=false --o:ssl.termination=true --o:net.frame_ancestors=$(APP_URL)
+                --o:welcome.enable=false --o:home_mode.enable=true --o:storage.wopi.max_file_size=1073741824
+          ports: [{name: http, containerPort: 9980}]
+          startupProbe: {httpGet: {path: /hosting/discovery, port: http}, periodSeconds: 3, timeoutSeconds: 5, failureThreshold: 60}
+          readinessProbe: {httpGet: {path: /hosting/discovery, port: http}, periodSeconds: 10, timeoutSeconds: 5}
+          livenessProbe: {httpGet: {path: /hosting/discovery, port: http}, periodSeconds: 30, timeoutSeconds: 10, failureThreshold: 5}
+          resources: {requests: {cpu: 250m, memory: 1Gi}, limits: {memory: 4Gi}}
+          # Its own programs take these three rights to lock each document in a jail, so escalation can't be off here.
+          securityContext: {capabilities: {drop: [ALL], add: [CHOWN, FOWNER, SYS_CHROOT]}}
+          volumeMounts: [{name: branding, mountPath: /usr/share/coolwsd/browser/dist/branding.js, subPath: branding.js, readOnly: true}]
+      volumes: [{name: branding, configMap: {name: collabora-branding}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: collabora}
+spec: {selector: {app: collabora}, ports: [{name: http, port: 9980, targetPort: http}]}
