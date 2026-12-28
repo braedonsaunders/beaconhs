@@ -26,6 +26,8 @@ ConfigMap `beaconhs`:
 - `APP_URL`, `COLLABORA_URL` (both without a path; the same address when Collabora shares the app's name)
 - `R2_ENDPOINT`, `R2_BUCKET`
 - `VAPID_PUBLIC_KEY`, `VAPID_SUBJECT`
+- `AUTH_TRUSTED_PROXIES` behind more than one proxy: their addresses or ranges, separated by commas. Without it the
+  sign-in limit counts all visitors together
 - Optional: `SENTRY_ENVIRONMENT`, `R2_PRIVATE_BUCKET_CONFIRMED` (`true`, only for Cloudflare R2), `SYNC_DATABASE_HOST_ALLOWLIST`
 
 Secret `beaconhs`:
