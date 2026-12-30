@@ -10,21 +10,19 @@ import {
   DeleteBucketPolicyCommand,
   DeleteObjectCommand,
   GetObjectCommand,
-  GetBucketLifecycleConfigurationCommand,
   HeadObjectCommand,
   HeadBucketCommand,
   ListPartsCommand,
-  PutBucketLifecycleConfigurationCommand,
   PutObjectCommand,
   S3Client,
   UploadPartCommand,
 } from '@aws-sdk/client-s3'
-import type { LifecycleRule } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { randomUUID } from 'node:crypto'
+import { isMissingBucketError, isMissingPolicyError } from './errors'
 import {
+  configureManagedExpiry,
   storageObjectTagging,
-  withManagedStorageLifecycleRules,
   type StorageObjectLifecycle,
 } from './lifecycle'
 import {
@@ -68,31 +66,6 @@ function isCloudflareR2Endpoint(value: string): boolean {
 }
 
 const isR2 = isCloudflareR2Endpoint(endpoint)
-
-function storageErrorCode(error: unknown): string | undefined {
-  const value = error as { name?: string; code?: string; Code?: string }
-  return value.name ?? value.code ?? value.Code
-}
-
-function storageErrorStatus(error: unknown): number | undefined {
-  return (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode
-}
-
-function isMissingBucketError(error: unknown): boolean {
-  const code = storageErrorCode(error)
-  return storageErrorStatus(error) === 404 || code === 'NotFound' || code === 'NoSuchBucket'
-}
-
-function isMissingPolicyError(error: unknown): boolean {
-  const code = storageErrorCode(error)
-  return (
-    storageErrorStatus(error) === 404 ||
-    code === 'NoSuchBucketPolicy' ||
-    code === 'NoSuchLifecycleConfiguration' ||
-    code === 'NoSuchPolicy' ||
-    code === 'NotFound'
-  )
-}
 
 function anonymousObjectUrl(key: string): string {
   const base = endpoint.replace(/\/$/, '')
@@ -141,24 +114,7 @@ export async function ensurePrivateBucketReady(): Promise<void> {
     }
   }
 
-  let existingRules: LifecycleRule[] = []
-  try {
-    const lifecycle = await client.send(
-      new GetBucketLifecycleConfigurationCommand({ Bucket: bucket }),
-    )
-    existingRules = lifecycle.Rules ?? []
-  } catch (error) {
-    if (!isMissingPolicyError(error)) throw error
-  }
-
-  await client.send(
-    new PutBucketLifecycleConfigurationCommand({
-      Bucket: bucket,
-      LifecycleConfiguration: {
-        Rules: withManagedStorageLifecycleRules(existingRules),
-      },
-    }),
-  )
+  await configureManagedExpiry(client, bucket)
 
   const probeKey = `_privacy-probe/${randomUUID()}`
   await putObject({
