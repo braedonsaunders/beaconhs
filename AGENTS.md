@@ -72,7 +72,8 @@ Prettier violations that fail CI.
 - `packages/reports`: built-in reports, custom query/run/filter/cadence logic.
 - `packages/jobs`: BullMQ queue definitions and Redis connection.
 - `packages/events`: module event fan-out into notifications/jobs.
-- `packages/storage`: S3-compatible storage client for MinIO/R2.
+- `packages/storage`: S3-compatible storage client for MinIO, R2, or another S3 server. Without a bucket
+  lifecycle API, the server itself has to remove `beaconhs-state=pending|transient` objects after a day.
 - `packages/appkit-feedback`: in-app product issue reporter engine
   (PII-safe GitHub filing). Host UI lives in the web app.
 - `packages/ai`, `packages/audit`, `packages/emails`, `packages/sync`,
