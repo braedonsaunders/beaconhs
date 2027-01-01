@@ -49,6 +49,14 @@ export function withAuthEmailContext<T>(
   return authEmailContext.run(context, operation)
 }
 
+/** Addresses or ranges of the proxies in front of the app: AUTH_TRUSTED_PROXIES, separated by commas. */
+function trustedProxies(): string[] {
+  return (process.env.AUTH_TRUSTED_PROXIES ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+}
+
 function createAuth() {
   const databaseUrl = process.env.DATABASE_URL
   if (!databaseUrl) {
@@ -75,6 +83,10 @@ function createAuth() {
     database: new Pool({ connectionString: databaseUrl }),
     baseURL,
     secret,
+    // Behind more than one proxy X-Forwarded-For holds several addresses. Without the
+    // proxies' own addresses Better Auth can't tell which one is the visitor, and
+    // counts everybody's sign-ins together.
+    advanced: { ipAddress: { trustedProxies: trustedProxies() } },
     emailAndPassword: {
       enabled: true,
       // BeaconHS is invite-only. Accounts are created by tenant/platform admins;
